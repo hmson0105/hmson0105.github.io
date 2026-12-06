@@ -146,19 +146,22 @@ async function mirror() {
   let mirrored = 0;
 
   for (const room of rooms) {
-    if (!room.mirror || !room.member_id) continue;   // 내보내기를 켠 방만
+    if (!room.mirror) continue;                      // 내보내기를 켠 방만
+    if (!room.feed && !room.member_id) continue;     // 주인 방인데 주인이 없으면 보낼 기준이 없다
     const { data: rows } = await admin.from('family_items')
       .select('family_id,id,data').eq('family_id', room.family_id).eq('kind', 'posts')
       .eq('deleted', false).gt('updated_at', since).limit(100);
     const { data: ms } = await admin.from('family_items')
       .select('id,data').eq('family_id', room.family_id).eq('kind', 'members');
-    const name = (ms ?? []).find(m => m.id === room.member_id);
-    const who = (name?.data as any)?.displayName ?? '가족';
+    const nameOf = new Map((ms ?? []).map(m => [m.id, (m.data as any)?.displayName ?? '가족']));
 
     for (const r of rows ?? []) {
       const d: any = r.data ?? {};
-      if (d.memberId !== room.member_id) continue;
-      if (d.relay || d.sentTo) continue;              // 디스코드에서 왔거나 이미 보냈다
+      // 지켜보는 창(feed)이면 가족 누구의 글이든, 주인 방이면 그 사람 글만.
+      if (!room.feed && d.memberId !== room.member_id) continue;
+      const who = nameOf.get(d.memberId) ?? '가족';
+      if (d.relay) continue;                                     // 디스코드에서 건너온 글은 되돌려 보내지 않는다
+      if (d.sentTo && d.sentTo[room.channel_id]) continue;       // 이 방에는 이미 보냈다(방마다 따로 센다)
       if (d.visibility === 'private') continue;
       const res = await dio(`/channels/${room.channel_id}/messages`, {
         method: 'POST',
@@ -167,7 +170,10 @@ async function mirror() {
       if (!res.ok) { console.error('discord send', res.status, await res.text()); continue; }
       const sent = await res.json();
       await admin.from('family_items')
-        .update({ data: { ...d, sentTo: { discord: String(sent?.id ?? ''), at: new Date().toISOString() } }, updated_at: new Date().toISOString() })
+        .update({
+          data: { ...d, sentTo: { ...(d.sentTo || {}), [room.channel_id]: String(sent?.id ?? '') } },
+          updated_at: new Date().toISOString(),
+        })
         .eq('family_id', r.family_id).eq('kind', 'posts').eq('id', r.id);
       mirrored++;
     }
