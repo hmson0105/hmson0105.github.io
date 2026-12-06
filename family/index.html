@@ -17,7 +17,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=3">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=2">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%A0%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="family.css?v=70">
+  <link rel="stylesheet" href="family.css?v=71">
 </head>
 <body>
   <div class="deco" aria-hidden="true"><i>☁️</i><i>⭐</i><i>💗</i><i>☁️</i><i>✨</i></div>
@@ -39,6 +39,7 @@
     <button type="button" data-action="view" data-view="world">🏠 미니월드</button>
     <button type="button" data-action="view" data-view="cal">📅 가족 캘린더</button>
     <button type="button" data-action="view" data-view="plan">🧳 여행 · 살 것</button>
+    <button type="button" data-action="view" data-view="ask">💬 비서</button>
     <button type="button" data-action="view" data-view="sync">🔗 연동 · 데이터</button>
     <button type="button" data-action="view" data-view="admin">🛠 관리자</button>
   </nav>
@@ -115,6 +116,11 @@
       <div id="planBody" class="plan-body"></div>
     </section>
 
+    <!-- 가족 비서 (예시 일정으로 동작하는 시연) -->
+    <section class="view ask" data-view="ask" hidden>
+      <div id="askBody" class="sync-body"></div>
+    </section>
+
     <!-- 관리자 -->
     <section class="view admin" data-view="admin" hidden>
       <div id="adminBody" class="sync-body"></div>
@@ -139,6 +145,7 @@
     <button type="button" data-action="view" data-view="world"><span aria-hidden="true">🏠</span>홈</button>
     <button type="button" data-action="view" data-view="cal"><span aria-hidden="true">📅</span>캘린더</button>
     <button type="button" data-action="view" data-view="plan"><span aria-hidden="true">🧳</span>여행·살것</button>
+    <button type="button" data-action="view" data-view="ask"><span aria-hidden="true">💬</span>비서</button>
     <button type="button" data-action="view" data-view="sync"><span aria-hidden="true">🔗</span>연동</button>
   </nav>
 
@@ -146,6 +153,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <noscript><p class="noscript">이 페이지는 자바스크립트가 필요해요.</p></noscript>
-  <script type="module" src="js/app.js?v=87"></script>
+  <script type="module" src="js/app.js?v=90"></script>
 </body>
 </html>

@@ -1,16 +1,18 @@
 // 우리집 미니월드 — 가족 캘린더 + 층별 미니룸
 import * as D from './dates.js?v=6';
-import * as M from './model.js?v=18';
+import * as M from './model.js?v=20';
 import * as PH from './photos.js?v=1';
 import * as L from './lunar.js?v=1';
 import { load, save, loadPref, savePref, storageAvailable, STORAGE_MODE } from './store.js?v=6';
 import { buildICS, parseICS, downloadText } from './ics.js?v=7';
 import { ASSETS, SPOTS, HEIGHTS, fallbackRoomSVG, avatarFigure, dadSVG, housePlanSVG, PLAN_SPOTS, WALL_SPOTS } from './scene.js?v=17';
-import { createSync, syncConfigured } from './sync.js?v=25';
-import { parseKakao } from './kakao.js?v=4';
+import { createSync, syncConfigured } from './sync.js?v=26';
+import { parseKakao } from './kakao.js?v=5';
 import * as N from './notify.js?v=2';
 import { APP_URL, PUSH_PUBLIC_KEY } from './config.js?v=12';
 import * as TM from './tripmap.js?v=5';
+import { renderAsk, configureAsk } from './ask.js?v=4';
+import * as GEO from './geo.js?v=1';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -2209,7 +2211,7 @@ function eventDialog(ev, occDate) {
       <label class="fld"><span>시작</span><input type="time" name="startTime" value="${ev.startTime || '10:00'}"></label>
       <label class="fld"><span>종료</span><input type="time" name="endTime" value="${ev.endTime || ''}"></label>
     </div>
-    <label class="fld"><span>장소</span><input name="place" maxlength="40" list="placeList" value="${esc(place(ev.placeId)?.name || '')}" placeholder="장소 이름만 적어요 (주소 불필요)"><datalist id="placeList">${places}</datalist></label>
+    <label class="fld"><span>장소</span><input name="place" maxlength="40" list="placeList" value="${esc(ev.placeName ?? place(ev.placeId)?.name ?? '')}" placeholder="장소 이름만 적어요 (주소 불필요)"><datalist id="placeList">${places}</datalist></label>
     <div class="fld-row">
       <label class="fld"><span>담당자</span><select name="ownerId">${memberOpts(ev.ownerId)}</select></label>
       <label class="fld"><span>상태</span><select name="status">${opt(M.EVENT_STATUS, ev.status)}</select></label>
@@ -2940,8 +2942,13 @@ function savePlanDay(f) {
       return fail(lis[i], 'title', '할 일 · 갈 곳이 비어 있는 줄이 있어요.');
     }
     const ct = v.coord.trim();
-    const pt = ct ? TM.parseLatLng(ct) : null;
+    let pt = ct ? TM.parseLatLng(ct) : null;
     if (ct && !pt) return fail(lis[i], 'coord', '좌표는 "35.18523, 136.89911"처럼 위도, 경도 숫자 두 개로 적어 주세요.');
+    // 좌표를 안 적었으면 장소 이름으로 사전을 찾아 둔다(위 ensureGeo 설명 참고).
+    if (!pt && v.place.trim()) {
+      const hit = GEO.lookup(v.place.trim());
+      if (hit) pt = { lat: hit.lat, lng: hit.lng };
+    }
     const url = v.url.trim();
     if (url && !URL_OK.test(url)) return fail(lis[i], 'url', '링크는 https:// 로 시작하는 주소를 붙여 넣어 주세요.');
     out.push({ ...v, title, pt, url });
@@ -3173,6 +3180,7 @@ function renderView() {
   if (ui.view === 'world') renderWorld();
   else if (ui.view === 'cal') renderCal();
   else if (ui.view === 'plan') renderPlan();
+  else if (ui.view === 'ask') renderAsk();
   else if (ui.view === 'admin') renderAdmin();
   else renderSync();
 }
@@ -3853,6 +3861,165 @@ async function readShareLink() {
     },
   });
 }
+
+/* ── 가족 비서가 적어 두는 길 ────────────────────────────────────
+ *
+ * 비서 화면(js/ask.js)은 초안까지만 만든다. 실제로 적는 일은 여기서 한다 —
+ * 사람이 '이대로 등록'을 누른 뒤에만 불린다. 모델에게 쓰기를 맡기지 않는다는
+ * 뜻이고, 그래서 비서가 틀려도 달력이 혼자 바뀌는 일은 없다.
+ *
+ * 저장은 이 기기와 가족 서버(Supabase)에만 한다. 비서가 쓰는 OpenRouter 쪽으로
+ * 가족 일정이 올라가는 경로는 없다.
+ */
+
+/*
+ * 장소 사전 — 이름을 좌표로 (js/geo.js · data/places-geo.json, 14KB).
+ *
+ * 지금까지 좌표는 구글 지도에서 복사해 붙여야 했다. 공항·역·이름난 곳은 사전에
+ * 있으니 이름만 적어도 채워진다. 처음 쓸 때 한 번만 읽는다 — 여행 화면을 열기
+ * 전에는 쓸 일이 없다.
+ */
+let geoReady = false, geoLoading = false;
+function ensureGeo() {
+  if (geoReady || geoLoading) return geoReady;
+  geoLoading = true;
+  GEO.loadPlaces().then(() => { geoReady = true; }).finally(() => { geoLoading = false; });
+  return false;
+}
+
+/*
+ * 일정표에서 장소를 적으면 좌표 칸을 대신 채운다.
+ *
+ * 사람이 이미 적어 둔 좌표는 건드리지 않는다 — 사전보다 사람이 맞다. 사전에
+ * 없으면 지금처럼 구글 지도에서 좌표를 복사해 붙이면 된다.
+ */
+document.addEventListener('input', e => {
+  const inp = e.target.closest?.('.tbx [name=place]');
+  if (!inp) return;
+  const row = inp.closest('.tbx');
+  const coord = row?.querySelector('[name=coord]');
+  if (!coord || coord.value.trim()) return;
+  if (!ensureGeo()) return;                       // 사전이 아직 안 왔으면 다음 글자에
+  const hit = GEO.lookup(inp.value);
+  if (!hit) return;
+  coord.value = TM.fmtLatLng(hit);
+  coord.closest('.tbx-f')?.classList.remove('empty');
+});
+
+/** 비서에게 빌려주는 것 — 오늘·가족·여행 목록. 일정 본문은 넘기지 않는다. */
+function askContext() {
+  // 장소 사전을 미리 읽어 둔다 — 비서로 적은 계획도 좌표가 붙어 지도에 바로 선다.
+  ensureGeo();
+  return {
+    today: D.today(),
+    viewer: ui.viewer,
+    members: S.members.map(m => ({ id: m.id, displayName: m.displayName, roleLabel: m.roleLabel, role: m.role })),
+    trips: (S.trips || []).map(t => ({ id: t.id, title: t.title, destination: t.destination, startDate: t.startDate, endDate: t.endDate })),
+  };
+}
+
+/** 초안 → 실제 기록. 돌려주는 message 는 사람이 읽을 한 줄이다. */
+function askCommit(d) {
+  if (locked) return { ok: false, error: '로그인이 풀려 있어요. 로그인하면 바로 넣어 드려요.' };
+  const title = String(d?.title || '').trim().slice(0, 60);
+  if (!title) return { ok: false, error: '무엇을 적을지 알아듣지 못했어요. 고쳐서 등록해 주세요.' };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : null;
+  if (!date) return { ok: false, error: '날짜를 알아듣지 못했어요. 고쳐서 등록해 주세요.' };
+
+  const now = new Date().toISOString();
+  const time = /^\d{2}:\d{2}$/.test(d.startTime || '') ? d.startTime : null;
+  const memo = String(d.memo || '').trim().slice(0, 200);
+
+  // 여행 기간 안이면 그 여행 계획표에 담는다. 사람이 '일본여행 일정 중' 이라고
+  // 말한 것을 일반 일정으로 떨어뜨리면, 계획표를 다시 열어 옮겨야 한다.
+  const trip = d.tripId ? tripById(d.tripId) : null;
+  if (trip && date >= trip.startDate && date <= trip.endDate) {
+    trip.plan ||= [];
+    /*
+     * 비서가 읽어 낸 장소도 함께 담는다.
+     *
+     * 사전에 있는 이름이면 좌표까지 붙어 동선 지도에 바로 핀이 선다. 사전에
+     * 없으면 이름만 남는데, 그때는 일정표에서 좌표를 붙여 넣으면 된다 —
+     * 적어 놓고 다시 열어 위치부터 넣게 하는 것보다 낫다.
+     */
+    const pName = String(d.place || '').trim().slice(0, 40);
+    const hit = pName ? GEO.lookup(pName) : null;
+    trip.plan.push({
+      id: M.newId('tp'), date, time: time || '', title, memo: memo.slice(0, 80),
+      place: pName, lat: hit ? hit.lat : null, lng: hit ? hit.lng : null,
+    });
+    trip.updatedAt = now;
+    logActivity('trip', trip.id, `'${trip.title}' 계획표에 '${title}' 을(를) 넣었어요 (${D.fmtDate(date)})`);
+    persist(); renderAll();
+    return { ok: true, message: `🧳 ${trip.title} 계획표 · ${D.fmtDate(date)}${time ? ' ' + time : ''} · ${title}` };
+  }
+
+  if (d.kind === 'todo') {
+    const is = {
+      id: M.newId('is'), title, date, type: 'prep',
+      ownerId: S.members.some(m => m.id === d.ownerId) ? d.ownerId : ui.viewer,
+      priority: 'normal', eventId: null, done: false, visibility: 'family', sourceId: 'src_manual',
+      createdBy: ui.viewer, createdAt: now, updatedAt: now,
+    };
+    S.issues.push(is);
+    logActivity('issue', is.id, `'${title}' 할 일을 적었어요 (${D.fmtDate(date)})`);
+    persist(); renderAll();
+    return { ok: true, message: `✅ ${D.fmtDate(date)} · ${title}` };
+  }
+
+  const owner = S.members.some(m => m.id === d.ownerId) ? d.ownerId : ui.viewer;
+  let placeId = null;
+  const placeName = String(d.place || '').trim();
+  if (placeName) {
+    // 같은 곳이 두 줄로 늘지 않게 별칭까지 보고 찾는다(일정 창과 같은 규칙).
+    let p = findPlace(placeName);
+    if (!p) { p = { id: M.newId('pl'), name: placeName.slice(0, 40), aka: [] }; S.places.push(p); }
+    placeId = p.id;
+  }
+  const ev = {
+    id: M.newId('ev'), title, startDate: date, endDate: date,
+    startTime: time,
+    endTime: /^\d{2}:\d{2}$/.test(d.endTime || '') && time && d.endTime > time ? d.endTime : null,
+    allDay: false, timeUnset: !time,
+    placeId, ownerId: owner, attendeeIds: [owner],
+    memo, status: 'confirmed', visibility: 'family',
+    sourceId: 'src_manual', externalUid: null, recurrenceRuleId: null, exDates: [],
+    tripId: trip ? trip.id : null,
+    createdBy: ui.viewer, createdAt: now, updatedAt: now,
+  };
+  S.events.push(ev);
+  addHistory(ev, ['비서에게 말해서 추가']);
+  logActivity('event', ev.id, `'${title}' 일정을 추가했어요 (${D.fmtDate(date)})`);
+  persist(); renderAll();
+  return { ok: true, message: `📅 ${D.fmtDate(date)}${time ? ' ' + time : ' (시간 미정)'} · ${title}` };
+}
+
+/** 초안을 원래 쓰던 창에 담아 연다. 검사·반복·참석자는 그 창이 맡는다. */
+function askOpen(d) {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(d?.date || '') ? d.date : D.today();
+  if (d?.kind === 'todo') {
+    issueDialog(null, { date, ownerId: d.ownerId, title: String(d.title || '').slice(0, 60) });
+    return;
+  }
+  const owner = S.members.some(m => m.id === d?.ownerId) ? d.ownerId : ui.viewer;
+  const time = /^\d{2}:\d{2}$/.test(d?.startTime || '') ? d.startTime : '';
+  eventDialog({
+    title: String(d?.title || '').slice(0, 60), startDate: date, endDate: date,
+    startTime: time || '10:00', endTime: time ? (d.endTime || null) : '11:00',
+    allDay: false, timeUnset: !time,
+    placeId: null, placeName: String(d?.place || '').slice(0, 40),
+    ownerId: owner, attendeeIds: [owner], memo: String(d?.memo || '').slice(0, 200),
+    status: 'confirmed', sourceId: 'src_manual', recurrenceRuleId: null, exDates: [], visibility: 'family',
+  }, null);
+}
+
+configureAsk({
+  context: askContext,
+  commit: askCommit,
+  open: askOpen,
+  memberName,
+  fmtDate: d => D.fmtDate(d),
+});
 
 // 시작
 persist(); // 첫 실행·이전 데이터 변환(migrate) 결과를 바로 저장
