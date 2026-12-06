@@ -11,3 +11,6 @@ keys.env
 _workspace/
 KIET/
 .DS_Store
+
+# 지도 원본 — 13MB+. build-maps.mjs 가 없으면 자동으로 다시 받는다.
+family/scripts/_geo_src/
