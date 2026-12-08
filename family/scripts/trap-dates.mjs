@@ -77,7 +77,9 @@ ok('말투', '요일이 맞다 (2026-12-08 = 화)', label(T, T).includes('(화)'
 
 // ── 6. 색인에 실제 가족 데이터가 섞이지 않았는가 ────────────
 const text = JSON.stringify(corpus.docs.map(d => ({ ...d, vec: 0 })));
-ok('누수', '색인은 32건', corpus.docs.length === 32, corpus.docs.length);
+// 예시 데이터를 늘리고 색인을 다시 만들지 않으면 비서가 옛 예시로 답한다.
+// 이 숫자가 틀리면 `node scripts/build-rag-index.mjs` 를 돌리고 여기도 함께 고친다.
+ok('누수', '색인은 81건', corpus.docs.length === 81, corpus.docs.length);
 ok('누수', '날짜 글자가 벡터 쪽에 없다', !/20\d\d-\d\d-\d\d/.test(text), '날짜 문자열 발견');
 ok('누수', '실제 아이 이름(유안) 없음', !text.includes('유안'), '발견됨');
 ok('누수', '이메일 주소 없음', !/@[\w.-]+\.\w+/.test(text), '발견됨');
