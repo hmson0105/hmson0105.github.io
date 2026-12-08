@@ -21,6 +21,7 @@
 const COOKIE = 'family_gate';
 const DAYS = 30;
 const GATE = '/__gate';
+const GATE_OUT = '/__gate/out';
 
 const enc = new TextEncoder();
 
@@ -149,6 +150,28 @@ export default async function middleware(request) {
   if (!pass || !secret) return;          // 설정 전에는 문을 걸지 않는다
 
   const url = new URL(request.url);
+
+  /*
+   * 나가기 — 현관 표를 거둔다.
+   *
+   * 쿠키가 HttpOnly 라서 앱의 자바스크립트는 이 표를 지우지 못한다. 준 쪽만
+   * 거둘 수 있으므로 자리를 여기에 둔다. 앱이 로그아웃할 때 이 자리를 부르고,
+   * 그러면 다음에 들어올 때 현관 비밀번호를 다시 묻는다. 로그아웃이 계정만
+   * 끊고 문은 열어 두면, 남들 앞에서 시연할 때 문이 있으나 마나다.
+   *
+   * 표를 거두는 일에는 잃을 것이 없어서 주소창으로 열어도 받는다. 남이 시켜
+   * 봐야 비밀번호를 한 번 더 치게 되는 것이 전부다.
+   */
+  if (url.pathname === GATE_OUT) {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: '/',
+        'Set-Cookie': COOKIE + '=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
 
   // 비밀번호를 받는 자리
   if (url.pathname === GATE) {

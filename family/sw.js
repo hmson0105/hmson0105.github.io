@@ -1,6 +1,6 @@
 // 우리집 미니월드 서비스 워커: 앱 화면을 기기에 저장해 두고 오프라인에서도 열리게 한다.
 // 가족 데이터는 여기서 다루지 않는다(브라우저 저장소·동기화 서버가 맡음).
-const CACHE = 'family-shell-v36';
+const CACHE = 'family-shell-v37';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest?v=3', './img/room-1.jpg', './img/room-2.jpg', './img/room-3.jpg', './img/room-4.jpg', './img/house-plan.jpg', './img/note-frame.jpg',
   './img/avatar-dad.png', './img/avatar-mom.png', './img/avatar-kid.png', './img/icon-192.png?v=2', './img/apple-touch-icon.png?v=2'];
 
@@ -83,8 +83,12 @@ self.addEventListener('fetch', e => {
   const sameOrigin = url.origin === location.origin;
   if (!sameOrigin) return;                      // 동기화 서버 요청은 건드리지 않는다
   if (req.mode === 'navigate') {                // 화면: 네트워크 우선, 안 되면 저장본
-    e.respondWith(fetch(req).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put('./', c)); return r; })
-      .catch(() => caches.match('./')));
+    e.respondWith(fetch(req).then(r => {
+      // 현관문이 돌려준 401 은 저장하지 않는다. 저장해 두면 비밀번호를 넣고 들어온
+      // 뒤에도 인터넷이 끊긴 자리에서 현관 화면이 되살아난다.
+      if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put('./', c)); }
+      return r;
+    }).catch(() => caches.match('./')));
     return;
   }
   // 나머지(JS·CSS·그림·폰트): 저장본을 먼저 보여 주고 뒤에서 새로 받아 둔다
