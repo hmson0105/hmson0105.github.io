@@ -11,7 +11,7 @@ import { parseKakao } from './kakao.js?v=5';
 import * as N from './notify.js?v=2';
 import { APP_URL, PUSH_PUBLIC_KEY } from './config.js?v=12';
 import * as TM from './tripmap.js?v=5';
-import { renderAsk, configureAsk } from './ask.js?v=4';
+import { renderAsk, configureAsk } from './ask.js?v=5';
 import * as GEO from './geo.js?v=1';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -67,6 +67,7 @@ const ui = {
   openRx: new Set(),         // 공감 고르는 칸을 펼쳐 둔 글(문자형에서만)
   kid: loadPref('kid') === '1',   // 아이 화면을 띄워 둔 기기인가(데스크탑에 켜 두는 용)
   postsShown: 12,            // 집 전체 화면에서 한 번에 보여 줄 글 수
+  talkSeen: loadPref('talkSeen') || '',   // 대화 화면을 마지막으로 본 시각(이 기기 기준)
 };
 if (![0, 1, 2, 3, 4].includes(ui.floor)) ui.floor = 1; // 0 = 집 전체(1~4층 한 화면)
 if (!S.members.some(m => m.id === ui.viewer)) ui.viewer = S.members[0].id;
@@ -1234,6 +1235,92 @@ function allPostsCard() {
     </div>` : empty('📷', `아직 남긴 글이나 사진이 없어요.`, `<button type="button" class="btn-s" data-action="new-post" data-id="${ui.viewer}">${esc(me?.displayName || '나')}의 방에 글 쓰기</button>`)}
   </section>`;
 }
+
+/* ───────────────────────── 가족 대화 ─────────────────────────
+ *
+ * 짧은 글(posts)을 그대로 쓴다. 새 종류를 만들지 않는 이유는 디스코드 중계가
+ * posts 만 보기 때문이다 — 따로 만들면 이 화면만 디스코드와 끊긴다. 여기서 보낸
+ * 말이 1분 안에 디스코드로 나가고, 디스코드에서 온 말이 같은 자리에 들어온다.
+ *
+ * 집 화면의 '짧은 글·사진' 카드와 같은 글을 보되 순서가 반대다. 메신저처럼
+ * 오래된 것이 위, 새 것이 아래고 쓰는 칸이 화면 아래에 붙어 있다. 집 화면은
+ * 훑어보는 자리고 여기는 주고받는 자리라, 같은 글이어도 읽는 방향이 다르다.
+ */
+const talkSorted = () => S.posts.filter(p => canSee(p) && p.filed !== false)
+  .sort((a, b) => String(a.createdAt || a.at || '').localeCompare(String(b.createdAt || b.at || '')));
+
+/** 이 기기에서 대화를 마지막으로 본 뒤에 '남이' 올린 글 수 */
+function talkUnread() {
+  const seen = ui.talkSeen || '';
+  return talkSorted().filter(p => p.memberId !== ui.viewer && String(p.createdAt || '') > seen).length;
+}
+function markTalkSeen() {
+  ui.talkSeen = new Date().toISOString();
+  savePref('talkSeen', ui.talkSeen);
+  paintTalkBadge();
+}
+/** 탭에 붙는 안 읽은 개수. 화면을 다시 그리지 않고 숫자만 갈아 끼운다. */
+function paintTalkBadge() {
+  const n = ui.view === 'talk' ? 0 : talkUnread();
+  $$('.tab-badge').forEach(b => { b.textContent = n > 99 ? '99+' : String(n); b.hidden = !n; });
+}
+
+function talkRowsHTML() {
+  let lastDay = '', lastWho = '';
+  return talkSorted().map(p => {
+    const day = p.at || (p.createdAt || '').slice(0, 10);
+    const sep = day !== lastDay ? `<p class="chat-day"><span>${esc(dayLabel(day))}</span></p>` : '';
+    const sameWho = day === lastDay && p.memberId === lastWho;
+    lastDay = day; lastWho = p.memberId;
+    const m = member(p.memberId);
+    const mine = p.memberId === ui.viewer;
+    return `${sep}<article class="chat-row${mine ? ' mine' : ''}${sameWho ? ' tight' : ''}" style="--c:${m?.color || '#FF8FB8'}">
+      <span class="chat-face">${sameWho ? '' : face(m)}</span>
+      <div class="chat-b">
+        ${sameWho ? '' : `<p class="chat-who">${esc(memberName(p.memberId))}${p.createdBy && p.createdBy !== p.memberId ? `<small> · ${esc(memberName(p.createdBy))} 씀</small>` : ''}</p>`}
+        <div class="bubble">${postPhotoHTML(p)}${p.text ? `<p>${linkify(p.text)}</p>` : ''}</div>
+        <div class="chat-meta"><time>${esc(stampTime(p.createdAt))}</time>${p.visibility === 'private' ? '<span>🔒</span>' : ''}
+          ${p.relay ? (p.relay.ackBy
+            ? `<span class="ack-ok">✅ ${esc(memberName(p.relay.ackBy))} 확인</span>`
+            : `<button type="button" class="pc-toggle ack-ask" data-action="post-ack" data-id="${p.id}">✅ 확인했어요</button>`) : ''}
+          <span class="post-btns"><button type="button" class="btn-x" data-action="edit-post" data-id="${p.id}">고치기</button><button type="button" class="btn-x" data-action="del-post" data-id="${p.id}" aria-label="글 삭제">✕</button></span></div>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function renderTalk() {
+  const kid = member(kidId());
+  // 쪽지는 아이 화면에만 크게 뜬다. 그래서 받는 사람으로 고를 수 있는 것도 아이뿐이다.
+  const canNote = kid && ui.viewer !== kid.id;
+  const rows = talkRowsHTML();
+  $('#talkBody').innerHTML = `<div class="talk-scroll" id="talkScroll">
+      ${rows ? `<div class="chat">${rows}</div>`
+        : empty('🗨️', '아직 주고받은 말이 없어요.', '<p class="muted small">아래 칸에 적어 보내면 디스코드에도 그대로 가요.</p>')}
+    </div>
+    <form class="talk-bar" data-submit="talk-send">
+      <span class="talk-me">${face(member(ui.viewer))}</span>
+      <button type="button" class="ibtn" data-action="view" data-view="ask"
+        aria-label="AI 비서 열기" title="AI 비서에게 묻거나 시키기">💬</button>
+      ${canNote ? `<select name="to" class="ito" aria-label="받는 사람">
+        <option value="">가족 전체</option>
+        <option value="${esc(kid.id)}">${esc(kid.displayName)}에게</option>
+      </select>` : '<input type="hidden" name="to" value="">'}
+      <div class="ifield">
+        <input name="text" maxlength="300" required autocomplete="off"
+          placeholder="${esc(memberName(ui.viewer))}(으)로 보내기" aria-label="보낼 말">
+        <button class="isend" aria-label="보내기"><span aria-hidden="true">↑</span></button>
+      </div>
+    </form>`;
+  // 메신저처럼 늘 맨 아래(가장 새 글)가 먼저 보인다.
+  // 글이 페이지와 함께 흐르므로 스크롤도 페이지 것을 움직인다. 사진은 뒤늦게
+  // 들어와 키를 늘리므로 한 번 더 내린다 — 안 그러면 사진이 많은 날 중간에 선다.
+  const toEnd = () => { if (ui.view === 'talk') window.scrollTo({ top: document.body.scrollHeight }); };
+  requestAnimationFrame(toEnd);
+  setTimeout(toEnd, 180);
+  markTalkSeen();
+}
+
 
 function lobbyPanels() {
   const t = D.today();
@@ -3172,6 +3259,8 @@ async function restore(file) {
 function setView(v) {
   ui.view = v;
   if (v !== 'world') document.body.classList.remove('fit');
+  // 지금 어느 화면인지 적어 둔다 — 떠다니는 비서 단추가 이걸 보고 비켜서거나 숨는다
+  document.body.dataset.view = v;
   $$('.view').forEach(s => { s.hidden = s.dataset.view !== v; });
   $$('[data-action=view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === v ? 'page' : 'false'));
   renderView();
@@ -3181,6 +3270,7 @@ function renderView() {
   else if (ui.view === 'cal') renderCal();
   else if (ui.view === 'plan') renderPlan();
   else if (ui.view === 'ask') renderAsk();
+  else if (ui.view === 'talk') renderTalk();
   else if (ui.view === 'admin') renderAdmin();
   else renderSync();
 }
@@ -3222,7 +3312,7 @@ function setupFolds() {
 function renderAll() {
   // 아이 화면을 켜 둔 기기는 그 화면만 그린다. 어른 화면은 CSS 로 가린다.
   if (ui.kid) { renderKid(); return; }
-  renderHeader(); renderBanner(); renderView(); fillPhotos();
+  renderHeader(); renderBanner(); renderView(); fillPhotos(); paintTalkBadge();
 }
 
 let toastT;
@@ -3650,6 +3740,24 @@ document.addEventListener('submit', e => {
     S.tripComments ||= [];
     S.tripComments.push({ id: M.newId('tc'), tripId: f.dataset.id, authorId: ui.viewer, text, createdAt: new Date().toISOString(), visibility: 'family', sourceId: 'src_manual' });
     persist(); renderAll(); toast('댓글을 남겼어요 💬');
+    return;
+  }
+  if (f.dataset.submit === 'talk-send') {
+    e.preventDefault();
+    const text = f.text.value.trim();
+    if (!text) return;
+    // 받는 사람을 고르면 그 사람 방에 적힌다(= 아이 화면에 쪽지로 뜬다).
+    // 고르지 않으면 내 방에 적히고, 대화에서는 둘 다 한 줄로 보인다.
+    const to = f.to.value || ui.viewer;
+    const p = {
+      id: M.newId('po'), memberId: to, text, photo: null, photoId: null, trace: null,
+      at: D.today(), url: '', tripId: null, filed: true,
+      createdAt: new Date().toISOString(), createdBy: ui.viewer, visibility: 'family', sourceId: 'src_manual',
+    };
+    S.posts.push(p);
+    if (!persist()) { S.posts.pop(); toast('보내지 못했어요.', 'err'); return; }
+    renderAll();
+    $('.talk-bar input[name=text]')?.focus();
     return;
   }
   if (f.dataset.submit === 'kid-say-something') {
