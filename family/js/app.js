@@ -3264,6 +3264,9 @@ function setView(v) {
   $$('.view').forEach(s => { s.hidden = s.dataset.view !== v; });
   $$('[data-action=view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === v ? 'page' : 'false'));
   renderView();
+  // 시작할 때는 renderAll 을 거치지 않고 setView('world') 로 바로 들어온다.
+  // 안 읽은 개수는 여기서도 칠해야 첫 화면부터 보인다.
+  paintTalkBadge();
 }
 function renderView() {
   if (ui.view === 'world') renderWorld();
