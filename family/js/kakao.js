@@ -14,7 +14,7 @@ function cleanLine(l) {
     .trim();
 }
 
-function findDate(text, today) {
+export function findDate(text, today) {
   let m;
   if ((m = text.match(/(\d{4})[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})일?/))) return { date: `${m[1]}-${pad(m[2])}-${pad(m[3])}`, raw: m[0] };
   if ((m = text.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/)) || (m = text.match(/(?<![\d:])(\d{1,2})\s*\/\s*(\d{1,2})(?![\d:])/))) {
@@ -44,7 +44,7 @@ function findDate(text, today) {
   return null;
 }
 
-function findTime(text) {
+export function findTime(text) {
   let m;
   const re = /(오전|오후|아침|저녁|밤|낮)?\s*(\d{1,2})\s*(?::\s*(\d{2})|시(?:\s*(\d{1,2})\s*분|\s*(반))?)/g;
   const found = [];
@@ -64,7 +64,7 @@ function findTime(text) {
   return { start: found[0], end: range && found[1] ? found[1] : null };
 }
 
-function findPlace(text) {
+export function findPlace(text) {
   let m;
   if ((m = text.match(/장소\s*[:：]\s*([^\n,.!]+)/))) return m[1].trim();
   if ((m = text.match(/@\s*([^\s,.!]+)/))) return m[1].trim();
@@ -72,7 +72,7 @@ function findPlace(text) {
   return '';
 }
 
-function findOwner(text, members, viewer) {
+export function findOwner(text, members, viewer) {
   for (const mm of members) {
     const names = [mm.displayName, mm.displayName.replace(/이$/, ''), mm.roleLabel].filter(Boolean);
     if (names.some(n => n.length >= 2 && text.includes(n))) return mm.id;

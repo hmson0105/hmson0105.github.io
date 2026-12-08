@@ -36,6 +36,26 @@
         "/Users/home/Desktop/hyemi-finance"
       ],
       "port": 8790
+    },
+    {
+      "name": "distress-model",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8141",
+        "--directory",
+        "/Users/home/Desktop/distress-model"
+      ],
+      "port": 8141
+    },
+    {
+      "name": "family",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "/Users/home/Desktop/my-site/family/scripts/devserver.mjs"
+      ],
+      "port": 8142
     }
   ]
 }

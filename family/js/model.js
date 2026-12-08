@@ -302,19 +302,50 @@ export function emptyState(prev) {
   return S;
 }
 
-/** 오늘을 기준으로 데모 일정을 만든다. 모든 항목은 sourceId 'src_demo' 로 표시된다. */
+/**
+ * 오늘을 기준으로 데모 일정을 만든다. 모든 항목은 sourceId 'src_demo' 로 표시된다.
+ *
+ * ■ 전부 가상이다
+ * 이름·장소·일정 어느 것도 실제 가족의 것이 아니다. 공개 저장소에 올라가는 파일이라
+ * 실제 기록은 한 줄도 넣지 않는다. 실제 일정은 기기 저장소와 가족 서버에만 있다.
+ *
+ * ■ 왜 이만큼 많은가
+ * 기능을 눈으로 보려면 데이터가 그 기능을 건드릴 만큼은 있어야 한다. 일정이 세 건이면
+ * 달력이 비어 보이고, 여행이 하나면 지도가 늘 같은 자리만 비춘다. 지난 날·오늘·다음
+ * 주·두 달 뒤가 고루 있어야 다가오는 일정, 반복, 여행 지도, 기록 잇기가 다 제 모습으로
+ * 나온다.
+ *
+ * ■ 여행 계획에 좌표가 박혀 있는 이유
+ * 지도는 장소 이름을 data/places-geo.json 에서 찾아 핀을 찍지만 그 파일은 늦게 읽힌다.
+ * 예시 여행만은 사전이 오기 전에도 지도가 보이도록 좌표를 함께 적어 둔다. 손으로 쓴
+ * 값이 아니라 scripts/build-places.mjs 가 받아 둔 값을 그대로 옮긴 것이다.
+ */
 export function demoState(T) {
   const S = baseState();
   S.meta.demo = true;
   const now = new Date().toISOString();
   const D = n => addDays(T, n);
-  const place = (id, name) => (S.places.push({ id, name }), id);
-  const pDay = place('pl_day', '해님어린이집');
-  const pSem = place('pl_sem', '대학원 세미나실');
-  const pDen = place('pl_den', '튼튼치과');
-  const pGma = place('pl_gma', '할머니 댁');
-  const pRes = place('pl_res', '동네 파스타집');
+  const ALL = ['m_dad', 'm_mom', 'm_kid'];
 
+  // 장소 — 별칭(aka)을 함께 둔다. '소아과'라고만 적어도 같은 곳으로 찾아진다.
+  const place = (id, name, aka = []) => (S.places.push({ id, name, aka }), id);
+  const pDay = place('pl_day', '해님어린이집', ['어린이집', '해님']);
+  const pSem = place('pl_sem', '대학원 세미나실', ['세미나실', '연구실']);
+  const pDen = place('pl_den', '튼튼치과', ['치과']);
+  const pGma = place('pl_gma', '할머니 댁', ['외가', '할머니집']);
+  const pRes = place('pl_res', '동네 파스타집', ['파스타집']);
+  const pLib = place('pl_lib', '구립도서관', ['도서관']);
+  const pPia = place('pl_pia', '소리피아노학원', ['피아노학원', '피아노']);
+  const pHos = place('pl_hos', '해맑은소아과', ['소아과', '병원']);
+  const pPark = place('pl_park', '하늘공원', ['공원']);
+  const pPho = place('pl_pho', '동네 사진관', ['사진관']);
+  const pGym = place('pl_gym', '구민체육관 수영장', ['수영장', '체육관']);
+
+  // 지내는 곳 — 사실만 적는다. 요일은 숫자(0=일), '묶여요'는 그 시간엔 못 움직인다는 뜻이다.
+  S.members.find(m => m.id === 'm_dad').away = [
+    { id: newId('aw'), kind: 'tied', days: [1, 2, 3], from: '09:00', to: '18:00',
+      label: '대학원 수업·연구실', where: '서울', until: D(400) },
+  ];
 
   const ev = (o) => S.events.push({
     id: newId('ev'), endDate: o.startDate, startTime: null, endTime: null, allDay: false, timeUnset: false,
@@ -323,15 +354,86 @@ export function demoState(T) {
     createdBy: o.ownerId, createdAt: now, updatedAt: now, ...o,
   }) && S.events[S.events.length - 1].id;
 
-  // 반복 일정은 이번 주 월요일부터 시작하게 둔다.
-  const eSem = ev({ title: '랩 세미나 발표', startDate: T, startTime: '10:00', endTime: '12:00', ownerId: 'm_dad', placeId: pSem, memo: '발표 20분 + 질의응답' });
-  ev({ title: '콩이 하원 픽업', startDate: T, startTime: '18:30', endTime: '19:00', ownerId: 'm_mom', attendeeIds: ['m_mom', 'm_kid'], placeId: pDay });
-  const eDen = ev({ title: '치과 진료', startDate: D(1), startTime: '15:00', endTime: '16:00', ownerId: 'm_mom', attendeeIds: ['m_mom', 'm_kid'], placeId: pDen, memo: '콩이 정기 검진' });
-  ev({ title: '할머니 댁 방문', startDate: D(2), timeUnset: true, ownerId: 'm_dad', attendeeIds: ['m_dad', 'm_mom', 'm_kid'], placeId: pGma, status: 'tentative', memo: '시간은 토요일에 정하기' });
-  ev({ title: '논문 초안 제출 마감', startDate: D(3), allDay: true, ownerId: 'm_dad' });
-  ev({ title: '가족 외식', startDate: D(5), startTime: '19:00', endTime: '20:30', ownerId: 'm_mom', attendeeIds: ['m_dad', 'm_mom', 'm_kid'], placeId: pRes });
+  const rule = (o) => (S.recurrenceRules.push({ id: newId('rr'), interval: 1, byDay: [], until: null, count: null, ...o }),
+    S.recurrenceRules[S.recurrenceRules.length - 1].id);
+
+  // ── 되풀이되는 일 ─────────────────────────────────────────────
+  // 이번 주 월요일에서 시작하게 둔다. 달력을 열면 반복이 바로 보인다.
+  const mon = addDays(T, -((weekday(T) + 6) % 7));
+  const eSem = ev({ title: '랩 세미나', startDate: mon, startTime: '10:00', endTime: '12:00',
+    ownerId: 'm_dad', placeId: pSem, memo: '발표 20분 + 질의응답',
+    recurrenceRuleId: rule({ freq: 'WEEKLY', byDay: ['MO'], until: D(120) }) });
+  ev({ title: '콩이 피아노 학원', startDate: addDays(mon, 2), startTime: '16:00', endTime: '16:50',
+    ownerId: 'm_mom', attendeeIds: ['m_mom', 'm_kid'], placeId: pPia,
+    recurrenceRuleId: rule({ freq: 'WEEKLY', byDay: ['TU', 'TH'], until: D(150) }) });
+  ev({ title: '콩이 수영 강습', startDate: addDays(mon, 5), startTime: '11:00', endTime: '11:50',
+    ownerId: 'm_dad', attendeeIds: ['m_dad', 'm_kid'], placeId: pGym,
+    recurrenceRuleId: rule({ freq: 'WEEKLY', byDay: ['SA'], until: D(90) }) });
+  ev({ title: '분리수거 내놓기', startDate: addDays(mon, 6), startTime: '20:00', endTime: '20:20',
+    ownerId: 'm_dad', recurrenceRuleId: rule({ freq: 'WEEKLY', byDay: ['SU'], until: D(200) }) });
+
+  // ── 지난 날 ──────────────────────────────────────────────────
+  const ePho = ev({ title: '가족사진 촬영', startDate: D(-12), startTime: '14:00', endTime: '15:30',
+    ownerId: 'm_mom', attendeeIds: ALL, placeId: pPho, memo: '옷 맞춰 입기' });
+  ev({ title: '엄마 건강검진', startDate: D(-7), startTime: '08:00', endTime: '11:00',
+    ownerId: 'm_mom', memo: '전날 저녁부터 금식' });
   ev({ title: '엄마 팀 워크숍', startDate: D(-2), allDay: true, ownerId: 'm_mom' });
 
+  // ── 오늘 ────────────────────────────────────────────────────
+  ev({ title: '콩이 하원 픽업', startDate: T, startTime: '18:30', endTime: '19:00',
+    ownerId: 'm_mom', attendeeIds: ['m_mom', 'm_kid'], placeId: pDay });
+
+  // ── 다가오는 일 ──────────────────────────────────────────────
+  const eDen = ev({ title: '치과 진료', startDate: D(1), startTime: '15:00', endTime: '16:00',
+    ownerId: 'm_mom', attendeeIds: ['m_mom', 'm_kid'], placeId: pDen, memo: '콩이 정기 검진' });
+  ev({ title: '할머니 댁 방문', startDate: D(2), timeUnset: true, ownerId: 'm_dad',
+    attendeeIds: ALL, placeId: pGma, status: 'tentative', memo: '시간은 토요일에 정하기' });
+  ev({ title: '논문 초안 제출 마감', startDate: D(3), allDay: true, ownerId: 'm_dad' });
+  ev({ title: '가족 외식', startDate: D(5), startTime: '19:00', endTime: '20:30',
+    ownerId: 'm_mom', attendeeIds: ALL, placeId: pRes });
+  ev({ title: '도서관 책 반납', startDate: D(6), timeUnset: true, ownerId: 'm_dad', placeId: pLib });
+  const eShot = ev({ title: '콩이 예방접종', startDate: D(8), startTime: '10:30', endTime: '11:00',
+    ownerId: 'm_mom', attendeeIds: ['m_mom', 'm_kid'], placeId: pHos, memo: '접종 수첩 챙기기' });
+  ev({ title: '어린이집 학부모 상담', startDate: D(9), startTime: '17:00', endTime: '17:30',
+    ownerId: 'm_dad', placeId: pDay });
+  ev({ title: '아빠 학회 발표', startDate: D(12), endDate: D(13), allDay: true,
+    ownerId: 'm_dad', memo: '부산 · 1박' });
+  const eBday = ev({ title: '🎂 콩이 생일', startDate: D(16), startTime: '18:00', endTime: '20:00',
+    ownerId: 'm_mom', attendeeIds: ALL, memo: '집에서 조촐하게' });
+  ev({ title: '아빠 중간 심사', startDate: D(27), startTime: '14:00', endTime: '16:00',
+    ownerId: 'm_dad', placeId: pSem });
+  ev({ title: '가족 나들이', startDate: D(34), timeUnset: true, ownerId: 'm_dad',
+    attendeeIds: ALL, placeId: pPark, status: 'tentative' });
+  ev({ title: '엄마 자격증 시험', startDate: D(41), startTime: '09:00', endTime: '12:00', ownerId: 'm_mom' });
+
+  /*
+   * 어른들 생신은 음력으로 센다.
+   *
+   * 음력 생신은 해마다 양력 날짜가 바뀐다. 양력 날짜 하나를 적어 두면 이듬해부터
+   * 어긋나고, 그걸 눈치채는 건 대개 생신 다음 날이다. 그래서 LUNAR_YEARLY 규칙으로
+   * 두어 기준일의 음력 월·일을 해마다 다시 양력으로 옮긴다(아래 expand 참고).
+   *
+   * 기준일을 지난해에서 잡는 까닭은, 올해 생신이 아직 안 지났어도 올해분부터
+   * 펼쳐지게 하려는 것이다. 다가오는 생신 하나는 늘 보이도록 오늘에서 열흘 뒤를
+   * 음력으로 바꿔 쓴다 — 데모를 언제 열어도 '곧 생신'이 한 건은 있다.
+   *
+   * 음력을 못 쓰는 브라우저(L.available() === false)에서는 기준일 하나만 보인다.
+   * 그때는 아예 넣지 않는 쪽이 낫다 — 엉뚱한 해의 날짜가 달력에 박히기 때문이다.
+   */
+  const bday = (title, ownerId, base, note) => {
+    if (!base) return;
+    ev({ title, startDate: base, allDay: true, ownerId, attendeeIds: ALL, memo: note,
+      recurrenceRuleId: rule({ freq: 'LUNAR_YEARLY' }) });
+  };
+  const Y = +T.slice(0, 4);
+  const soon = L.toLunar(D(10));
+  bday('🎂 친정아버지 생신', 'm_mom', soon ? D(10) : null,
+    soon ? `음력 ${soon.month}월 ${soon.day}일` : '');
+  bday('🎂 아버님 생신', 'm_dad', L.solarFromLunar(Y - 1, 1, 12), '음력 1월 12일');
+  bday('🎂 어머님 생신', 'm_dad', L.solarFromLunar(Y - 1, 9, 23), '음력 9월 23일');
+  bday('🎂 친정어머니 생신', 'm_mom', L.solarFromLunar(Y - 1, 3, 18), '음력 3월 18일');
+
+  // ── 그날 챙길 것 ─────────────────────────────────────────────
   const iss = (o) => S.issues.push({
     id: newId('is'), type: 'prep', ownerId: '', done: false, priority: 'normal', eventId: null,
     sourceId: 'src_demo', visibility: 'family', createdBy: 'm_mom', createdAt: now, updatedAt: now, ...o,
@@ -342,56 +444,138 @@ export function demoState(T) {
   iss({ title: '우유 사 오기', date: T, type: 'memo', ownerId: 'm_dad', done: true, priority: 'low' });
   iss({ title: '진료카드 챙기기', date: D(1), ownerId: 'm_mom', priority: 'high', eventId: eDen });
   iss({ title: '오전에 택배 도착 예정', date: D(1), type: 'notice', ownerId: '' });
+  iss({ title: '어린이집 준비물 — 색연필', date: D(2), ownerId: 'm_mom' });
+  iss({ title: '도서관 책 두 권 가방에', date: D(6), ownerId: 'm_dad' });
+  iss({ title: '아기수첩·접종 기록 챙기기', date: D(8), ownerId: 'm_mom', priority: 'high', eventId: eShot });
+  iss({ title: '학회 발표 슬라이드 최종 점검', date: D(11), ownerId: 'm_dad' });
+  iss({ title: '생일 케이크 예약', date: D(14), ownerId: 'm_mom', priority: 'high', eventId: eBday });
+  iss({ title: '여권 유효기간 확인 — 셋 다', date: D(30), ownerId: 'm_dad', priority: 'high' });
+  iss({ title: '친정아버지 생신 선물 고르기', date: D(7), ownerId: 'm_mom', priority: 'high' });
+  iss({ title: '생신 식당 예약 — 넷이서', date: D(8), type: 'memo', ownerId: 'm_dad' });
 
   const setSt = (id, st) => { S.members.find(m => m.id === id).status = { ...st, setAt: now, setBy: id, visibility: 'family', demo: true }; };
   setSt('m_dad', { text: '논문 마감 주간! 커피 수혈 중', mood: 'focused', activity: 'busy' });
   setSt('m_mom', { text: '오늘은 칼퇴가 목표예요', mood: 'happy', activity: 'rest' });
   // 콩이는 상태를 일부러 비워 두어 '상태 미설정' 표시를 보여 준다.
 
-  // 예시 여행과 살 것·준비할 것
-  const tStart = D(20), tEnd = D(22);
-  const tripId = 'trip_demo';
-  const tripEv = ev({ title: '🧳 제주 가족여행', startDate: tStart, endDate: tEnd, allDay: true, ownerId: 'm_dad', attendeeIds: ['m_dad', 'm_mom', 'm_kid'], memo: '여행 계획표에서 자세히 보기', tripId });
-  S.trips.push({
-    id: tripId, title: '제주 가족여행', startDate: tStart, endDate: tEnd, destination: '제주', memberIds: ['m_dad', 'm_mom', 'm_kid'],
-    memo: '렌터카 카시트 꼭 확인', eventId: tripEv, visibility: 'family', sourceId: 'src_demo', createdBy: 'm_dad', createdAt: now, updatedAt: now,
-    plan: [
-      { id: newId('tp'), date: tStart, time: '09:30', title: '김포공항 출발', memo: '' },
-      { id: newId('tp'), date: tStart, time: '12:00', title: '렌터카 받고 점심', memo: '고기국수' },
-      { id: newId('tp'), date: tStart, time: '15:00', title: '숙소 체크인', memo: '' },
-      { id: newId('tp'), date: addDays(tStart, 1), time: '10:00', title: '아쿠아리움', memo: '콩이 최애' },
-      { id: newId('tp'), date: addDays(tStart, 1), time: '', title: '바닷가 산책', memo: '' },
-      { id: newId('tp'), date: tEnd, time: '17:00', title: '제주공항 출발', memo: '' },
-    ],
-  });
-  S.tripComments.push(
-    { id: newId('tc'), tripId, authorId: 'm_mom', text: '아쿠아리움은 오전에 가면 덜 붐빈대요!', createdAt: now, visibility: 'family', sourceId: 'src_demo' },
-    { id: newId('tc'), tripId, authorId: 'm_dad', text: '좋아요. 렌터카는 제가 예약할게요 🚗', createdAt: now, visibility: 'family', sourceId: 'src_demo' },
-  );
+  /*
+   * 여행 둘 — 가까운 국내 하나, 두 달 뒤 해외 하나.
+   *
+   * 둘을 다 두는 까닭은 지도다. 하나는 섬 안에서만 움직이고(제주), 하나는 도시를
+   * 건너뛴다(오사카–교토–나라–고베). 축척이 열 배 다른 두 경우가 모두 제대로 그려지는지
+   * 눈으로 볼 수 있다.
+   */
+  const trip = (o) => (S.trips.push({
+    memo: '', visibility: 'family', sourceId: 'src_demo', createdBy: 'm_dad',
+    createdAt: now, updatedAt: now, plan: [], ...o,
+  }), S.trips[S.trips.length - 1]);
+  const pl = (o) => ({ id: newId('tp'), time: '', memo: '', place: '', lat: null, lng: null, move: '', url: '', stay: false, ...o });
+
+  const jS = D(20), jE = D(22);
+  const tJeju = trip({ id: 'trip_demo', title: '제주 가족여행', startDate: jS, endDate: jE,
+    destination: '제주', memberIds: ALL, memo: '렌터카 카시트 꼭 확인' });
+  tJeju.eventId = ev({ title: '🧳 제주 가족여행', startDate: jS, endDate: jE, allDay: true,
+    ownerId: 'm_dad', attendeeIds: ALL, memo: '여행 계획표에서 자세히 보기', tripId: tJeju.id });
+  tJeju.plan = [
+    pl({ date: jS, time: '09:30', title: '김포공항 출발', place: '김포국제공항', lat: 37.5573, lng: 126.80239 }),
+    pl({ date: jS, time: '12:00', title: '제주 도착 · 렌터카', place: '제주국제공항', lat: 33.52472, lng: 126.49163, memo: '카시트 확인' }),
+    pl({ date: jS, time: '15:00', title: '숙소 체크인', place: '중문관광단지', lat: 33.25238, lng: 126.41297, stay: true }),
+    pl({ date: addDays(jS, 1), time: '10:00', title: '성산일출봉', place: '성산일출봉', lat: 33.45889, lng: 126.94082, memo: '유모차는 어려움' }),
+    pl({ date: addDays(jS, 1), time: '14:00', title: '우도 배 타기', place: '우도', lat: 33.50726, lng: 126.955 }),
+    pl({ date: addDays(jS, 1), time: '17:00', title: '바닷가 산책', place: '함덕해수욕장', lat: 33.54319, lng: 126.66988 }),
+    pl({ date: jE, time: '11:00', title: '기념품 사기', place: '올레시장', lat: 33.25018, lng: 126.56357 }),
+    pl({ date: jE, time: '17:00', title: '제주공항 출발', place: '제주국제공항', lat: 33.52472, lng: 126.49163 }),
+  ];
+
+  const kS = D(55), kE = D(59);
+  const tKan = trip({ id: 'trip_demo2', title: '간사이 가족여행', startDate: kS, endDate: kE,
+    destination: '오사카·교토', memberIds: ALL, memo: '4박 5일 · 콩이 여권 만들기부터', createdBy: 'm_mom' });
+  tKan.eventId = ev({ title: '🧳 간사이 가족여행', startDate: kS, endDate: kE, allDay: true,
+    ownerId: 'm_mom', attendeeIds: ALL, memo: '여행 계획표에서 자세히 보기', tripId: tKan.id });
+  tKan.plan = [
+    pl({ date: kS, time: '08:40', title: '인천공항 출발', place: '인천국제공항', lat: 37.44921, lng: 126.45088, memo: '세 시간 전 도착' }),
+    pl({ date: kS, time: '11:30', title: '간사이공항 도착', place: '간사이 국제공항', lat: 34.43479, lng: 135.24446 }),
+    pl({ date: kS, time: '14:30', title: '숙소 체크인 · 난바', place: '난바', lat: 34.66157, lng: 135.50158, stay: true }),
+    pl({ date: kS, time: '17:00', title: '도톤보리 저녁', place: '도톤보리', lat: 34.66903, lng: 135.50157, move: '지하철 난바역에서 두 정거장' }),
+    pl({ date: addDays(kS, 1), time: '10:00', title: '오사카성', place: '오사카성', lat: 34.68737, lng: 135.52586 }),
+    pl({ date: addDays(kS, 1), time: '14:00', title: '유니버설 스튜디오', place: '유니버설스튜디오재팬', lat: 34.66564, lng: 135.43245, memo: '키 제한 확인' }),
+    pl({ date: addDays(kS, 2), time: '09:30', title: '기요미즈데라', place: '기요미즈데라', lat: 34.9943, lng: 135.78444 }),
+    pl({ date: addDays(kS, 2), time: '13:00', title: '아라시야마 대나무길', place: '아라시야마', lat: 35.01439, lng: 135.67746 }),
+    pl({ date: addDays(kS, 2), time: '16:00', title: '후시미이나리', place: '후시미이나리', lat: 34.96752, lng: 135.77971 }),
+    pl({ date: addDays(kS, 3), time: '10:00', title: '나라공원 사슴 보기', place: '나라공원', lat: 34.6829, lng: 135.8546 }),
+    pl({ date: addDays(kS, 3), time: '15:00', title: '고베항 산책', place: '고베항', lat: 34.70334, lng: 135.21234 }),
+    pl({ date: kE, time: '13:20', title: '간사이공항 출발', place: '간사이 국제공항', lat: 34.43479, lng: 135.24446 }),
+  ];
+
+  const tc = (tripId, authorId, text) => S.tripComments.push({ id: newId('tc'), tripId, authorId, text, createdAt: now, visibility: 'family', sourceId: 'src_demo' });
+  tc(tJeju.id, 'm_mom', '성산일출봉은 오전에 가면 덜 붐빈대요!');
+  tc(tJeju.id, 'm_dad', '좋아요. 렌터카는 제가 예약할게요 🚗');
+  tc(tKan.id, 'm_dad', '3일차는 교토만 도는 걸로 묶었어요. 이동이 제일 줄어요.');
+  tc(tKan.id, 'm_mom', '사슴 먹이는 미리 사 가지 말래요. 현장에서 파는 것만 줘야 한대요 🦌');
+
+  // ── 살 것 · 준비할 것 ────────────────────────────────────────
   const bi = (o) => S.boardItems.push({ id: newId('bi'), kind: 'buy', qty: '', ownerId: '', tripId: null, dueDate: null, done: false, memo: '', visibility: 'family', sourceId: 'src_demo', createdBy: 'm_mom', createdAt: now, updatedAt: now, ...o });
-  bi({ title: '유아용 선크림', qty: '1개', ownerId: 'm_mom', tripId });
-  bi({ title: '여벌 옷 3벌 챙기기', kind: 'prep', ownerId: 'm_mom', tripId });
-  bi({ title: '카시트 예약 확인', kind: 'prep', ownerId: 'm_dad', tripId, done: true });
+  bi({ title: '유아용 선크림', qty: '1개', ownerId: 'm_mom', tripId: tJeju.id });
+  bi({ title: '여벌 옷 3벌 챙기기', kind: 'prep', ownerId: 'm_mom', tripId: tJeju.id });
+  bi({ title: '카시트 예약 확인', kind: 'prep', ownerId: 'm_dad', tripId: tJeju.id, done: true });
+  bi({ title: '숙소 잔금 결제', kind: 'prep', ownerId: 'm_dad', tripId: tJeju.id, dueDate: D(18) });
+  bi({ title: '콩이 여권 만들기', kind: 'prep', ownerId: 'm_dad', tripId: tKan.id, dueDate: D(35) });
+  bi({ title: '해외 데이터 유심', qty: '2개', ownerId: 'm_mom', tripId: tKan.id });
+  bi({ title: '유니버설 입장권 예매', kind: 'prep', ownerId: 'm_mom', tripId: tKan.id, dueDate: D(45) });
+  bi({ title: '엔화 환전', kind: 'prep', ownerId: 'm_dad', tripId: tKan.id, dueDate: D(50) });
+  bi({ title: '접이식 유모차 점검', kind: 'prep', ownerId: 'm_dad', tripId: tKan.id });
   bi({ title: '우유', qty: '2팩', ownerId: 'm_dad' });
   bi({ title: '기저귀 · 물티슈', qty: '각 1팩', ownerId: '' });
+  bi({ title: '건전지 AA', qty: '4개', ownerId: '', done: true });
 
-  const po1 = newId('po'), po2 = newId('po');
-  S.posts.push(
-    { id: po1, memberId: 'm_dad', text: '연구실 창밖 은행잎이 노랗게 물들었어요.', photo: null, createdAt: now, createdBy: 'm_dad', visibility: 'family', sourceId: 'src_demo' },
-    { id: po2, memberId: 'm_kid', text: '오늘 그린 그림: 우리 집 무지개 🌈', photo: null, createdAt: now, createdBy: 'm_mom', visibility: 'family', sourceId: 'src_demo' },
+  // ── 짧은 글 · 댓글 · 공감 ────────────────────────────────────
+  const po = (o) => (S.posts.push({
+    id: newId('po'), photo: null, at: T, url: '', tripId: null, filed: true, trace: null,
+    createdAt: now, createdBy: o.memberId, visibility: 'family', sourceId: 'src_demo', ...o,
+  }), S.posts[S.posts.length - 1].id);
+  const po1 = po({ memberId: 'm_dad', text: '연구실 창밖 은행잎이 노랗게 물들었어요.' });
+  const po2 = po({ memberId: 'm_kid', text: '오늘 그린 그림: 우리 집 무지개 🌈' });
+  const po3 = po({ memberId: 'm_mom', at: D(-12), text: '가족사진 원본은 사진관에서 USB로 받아 왔어요. 고르면 인화할게요.',
+    trace: { where: 'disk', hint: '외장하드 > 가족사진 > 올해 가을', checked: T } });
+  const po4 = po({ memberId: 'm_dad', at: D(-3), text: '제주 숙소 후보 두 곳을 비교했는데, 중문 쪽이 공항에서 멀어도 콩이 놀 데가 많네요.' });
+  const po5 = po({ memberId: 'm_mom', at: D(-1), text: '콩이가 오늘 처음으로 혼자 신발을 신었어요 👟' });
+  const pc = (postId, authorId, text) => S.postComments.push({ id: newId('pc'), postId, authorId, text, createdAt: now, visibility: 'family', sourceId: 'src_demo' });
+  pc(po2, 'm_dad', '무지개 색이 정말 예쁘다! 냉장고에 붙여 둘까? 🌈');
+  pc(po4, 'm_mom', '저도 중문 찬성이요. 둘째 날 동쪽은 차로 돌면 되니까요.');
+  pc(po5, 'm_dad', '다 컸네 🥹');
+  const rx = (postId, memberId, kind) => S.postReactions.push({ id: `rx_${postId}.${memberId}`, postId, memberId, kind, at: now, sourceId: 'src_demo' });
+  rx(po2, 'm_dad', 'heart');
+  rx(po2, 'm_mom', 'up');
+  rx(po1, 'm_mom', 'check');
+  rx(po5, 'm_dad', 'heart');
+  rx(po4, 'm_mom', 'check');
+
+  /*
+   * 기록과 기록을 잇는 줄.
+   *
+   * 숙소 이야기는 그 여행의 기록이고, 사진 이야기는 그날 촬영의 이야기다. 이어 두면
+   * 여행이나 일정을 열었을 때 그때 나눈 말이 함께 보인다.
+   */
+  S.links.push(
+    { id: linkId(po4, 'PART_OF', tJeju.id), from: po4, rel: 'PART_OF', to: tJeju.id, at: now, by: 'm_dad', sourceId: 'src_demo' },
+    { id: linkId(po3, 'ABOUT', ePho), from: po3, rel: 'ABOUT', to: ePho, at: now, by: 'm_mom', sourceId: 'src_demo' },
   );
-  S.postComments.push(
-    { id: newId('pc'), postId: po2, authorId: 'm_dad', text: '무지개 색이 정말 예쁘다! 냉장고에 붙여 둘까? 🌈', createdAt: now, visibility: 'family', sourceId: 'src_demo' },
-  );
-  S.postReactions.push(
-    { id: `rx_${po2}.m_dad`, postId: po2, memberId: 'm_dad', kind: 'heart', at: now, sourceId: 'src_demo' },
-    { id: `rx_${po2}.m_mom`, postId: po2, memberId: 'm_mom', kind: 'up', at: now, sourceId: 'src_demo' },
-    { id: `rx_${po1}.m_mom`, postId: po1, memberId: 'm_mom', kind: 'check', at: now, sourceId: 'src_demo' },
-  );
-  S.guestbook.push(
-    { id: newId('gb'), roomOwnerId: 'm_kid', authorId: 'm_dad', text: '콩이 오늘도 씩씩하게 화이팅!', createdAt: now, visibility: 'family', sourceId: 'src_demo' },
-    { id: newId('gb'), roomOwnerId: 'm_dad', authorId: 'm_mom', text: '발표 잘하고 와요 👏', createdAt: now, visibility: 'family', sourceId: 'src_demo' },
-  );
+
+  // ── 칭찬 스티커 ─────────────────────────────────────────────
+  const pz = (emoji, reason, by, n) => S.praise.push({ id: newId('pz'), memberId: 'm_kid', emoji, reason, by, at: `${D(-n)}T09:00:00.000Z`, sourceId: 'src_demo' });
+  pz('🌟', '혼자 신발 신었어요', 'm_mom', 1);
+  pz('🧹', '장난감 스스로 정리했어요', 'm_dad', 2);
+  pz('🥦', '브로콜리 다 먹었어요', 'm_mom', 4);
+  pz('🦷', '양치 혼자 끝까지', 'm_dad', 5);
+  pz('📚', '책 세 권 읽었어요', 'm_mom', 7);
+  pz('🤝', '친구랑 사이좋게 놀았어요', 'm_mom', 9);
+  S.prizes.push({ id: newId('pzg'), prize: '놀이터에서 30분 더 놀기', count: 10, at: `${D(-12)}T18:00:00.000Z`, sourceId: 'src_demo' });
+  S.family.rewards = { goal: 10, prize: '아이스크림 사러 가기' };
+
+  const gb = (roomOwnerId, authorId, text) => S.guestbook.push({ id: newId('gb'), roomOwnerId, authorId, text, createdAt: now, visibility: 'family', sourceId: 'src_demo' });
+  gb('m_kid', 'm_dad', '콩이 오늘도 씩씩하게 화이팅!');
+  gb('m_dad', 'm_mom', '발표 잘하고 와요 👏');
+  gb('m_mom', 'm_dad', '시험 준비하느라 고생 많아요. 주말엔 좀 쉬어요.');
   return S;
 }
 
