@@ -197,9 +197,12 @@ export function renderAsk() {
 
       <form class="ask-form" id="askForm">
         <label class="sr" for="askQ">무엇이 궁금한가요, 또는 무엇을 적을까요</label>
-        <input id="askQ" name="q" type="text" maxlength="${MAX}" autocomplete="off"
-          placeholder="예) 이번 주에 뭐 있어? · 내일 3시 치과 추가" value="${esc(st.q)}" ${st.busy ? 'disabled' : ''}>
-        <button type="submit" class="btn-p" ${st.busy ? 'disabled' : ''}>보내기</button>
+        <div class="ifield">
+          <input id="askQ" name="q" type="text" maxlength="${MAX}" autocomplete="off"
+            placeholder="예) 이번 주에 뭐 있어? · 내일 3시 치과 추가" value="${esc(st.q)}" ${st.busy ? 'disabled' : ''}>
+          <button type="submit" class="isend" aria-label="보내기" ${st.busy ? 'disabled' : ''}>
+            <span aria-hidden="true">↑</span></button>
+        </div>
       </form>
 
       <p class="ask-samples-h small muted">눌러서 바로 해 보기</p>

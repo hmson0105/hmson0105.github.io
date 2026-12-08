@@ -17,7 +17,7 @@
   <link rel="manifest" href="manifest.webmanifest?v=3">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png?v=2">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%A0%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="family.css?v=71">
+  <link rel="stylesheet" href="family.css?v=78">
 </head>
 <body>
   <div class="deco" aria-hidden="true"><i>☁️</i><i>⭐</i><i>💗</i><i>☁️</i><i>✨</i></div>
@@ -37,6 +37,7 @@
 
   <nav class="tabs" aria-label="화면">
     <button type="button" data-action="view" data-view="world">🏠 미니월드</button>
+    <button type="button" data-action="view" data-view="talk">🗨️ 대화<b class="tab-badge" hidden></b></button>
     <button type="button" data-action="view" data-view="cal">📅 가족 캘린더</button>
     <button type="button" data-action="view" data-view="plan">🧳 여행 · 살 것</button>
     <button type="button" data-action="view" data-view="ask">💬 비서</button>
@@ -111,6 +112,11 @@
       <p class="tz-note">시간대: Asia/Seoul (한국 표준시) 기준</p>
     </section>
 
+    <!-- 가족 대화 — 짧은 글을 문자처럼 주고받는 화면 -->
+    <section class="view talk" data-view="talk" hidden>
+      <div id="talkBody" class="talk-body"></div>
+    </section>
+
     <!-- 여행 계획 · 살 것/준비할 것 -->
     <section class="view plan" data-view="plan" hidden>
       <div id="planBody" class="plan-body"></div>
@@ -132,17 +138,17 @@
     </section>
   </main>
 
-  <!-- 어느 화면에서든 한 번 눌러 할 일을 적는 버튼. 아이폰은 홈 화면 앱과 사파리의
-       저장소가 나뉘어 있어 단축어로 연 창은 로그인이 풀린 자리가 된다. 그래서
-       '한 번 눌러 추가'는 앱 안에 두는 쪽이 확실하다. -->
+  <!-- 어느 화면에서든 한 번 눌러 비서에게 묻거나 시키는 버튼.
+       일정·이슈·사진 추가는 각 카드의 '+' 에 그대로 있으므로 여기서는 겹쳐 두지 않는다.
+       비서 화면에서는 이 단추를 숨긴다 — 이미 그 화면이다. -->
   <div class="fab-wrap" id="fabWrap">
-    <button type="button" class="fab fab-s" data-action="inbox-shot" aria-label="사진 던져넣기" title="사진을 미분류함에 던져넣기">📷</button>
-    <button type="button" class="fab fab-s" data-action="new-event" aria-label="일정 바로 추가" title="일정 바로 추가">📅</button>
-    <button type="button" class="fab fab-m" data-action="new-issue" aria-label="할 일 바로 추가" title="할 일 바로 추가">🎒<b>＋</b></button>
+    <button type="button" class="fab fab-m" data-action="view" data-view="ask"
+      aria-label="AI 비서 열기" title="AI 비서에게 묻거나 시키기">💬</button>
   </div>
 
   <nav class="bottom-nav" aria-label="화면">
     <button type="button" data-action="view" data-view="world"><span aria-hidden="true">🏠</span>홈</button>
+    <button type="button" data-action="view" data-view="talk"><span aria-hidden="true">🗨️</span>대화<b class="tab-badge" hidden></b></button>
     <button type="button" data-action="view" data-view="cal"><span aria-hidden="true">📅</span>캘린더</button>
     <button type="button" data-action="view" data-view="plan"><span aria-hidden="true">🧳</span>여행·살것</button>
     <button type="button" data-action="view" data-view="ask"><span aria-hidden="true">💬</span>비서</button>
@@ -153,6 +159,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <noscript><p class="noscript">이 페이지는 자바스크립트가 필요해요.</p></noscript>
-  <script type="module" src="js/app.js?v=90"></script>
+  <script type="module" src="js/app.js?v=99"></script>
 </body>
 </html>

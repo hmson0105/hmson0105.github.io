@@ -211,11 +211,14 @@ async function sendRecent(minutes = 6) {
     .limit(80);
   if (!rows?.length) return { items: 0, sent: 0 };
 
-  const groups = new Map<string, { family_id: string; by: string; rows: any[] }>();
+  // 묶는 기준은 계정이 아니라 '쓴 사람'이다. 계정 하나를 여럿이 쓰므로(아이는 제 계정이 없다)
+  // 계정으로 묶으면 아이 글과 어른 글이 한 덩어리가 되어 제외 대상도 섞인다.
+  const groups = new Map<string, { family_id: string; by: string; member: string; rows: any[] }>();
   for (const r of rows) {
     if (!r.updated_by) continue;
-    const k = `${r.family_id}|${r.updated_by}`;
-    if (!groups.has(k)) groups.set(k, { family_id: r.family_id, by: r.updated_by, rows: [] });
+    const member = String((r.data as any)?.createdBy || '');
+    const k = `${r.family_id}|${member || r.updated_by}`;
+    if (!groups.has(k)) groups.set(k, { family_id: r.family_id, by: r.updated_by, member, rows: [] });
     groups.get(k)!.rows.push(r);
   }
 
@@ -224,11 +227,14 @@ async function sendRecent(minutes = 6) {
     const visible = g.rows.filter(r => (r.data as any)?.visibility !== 'private' && !r.deleted);
     if (!visible.length) continue;
     const newest = visible[0];
-    if (!await claim(`it:${g.family_id}:${g.by}:${newest.updated_at}`, g.family_id)) continue;
+    const who = g.member || g.by;
+    if (!await claim(`it:${g.family_id}:${who}:${newest.updated_at}`, g.family_id)) continue;
 
     const { data: subs } = await admin.from('push_subscriptions')
       .select('endpoint,p256dh,auth,member_id,user_id,fail_count').eq('family_id', g.family_id);
-    const targets = (subs ?? []).filter(s => s.user_id !== g.by) as Sub[];
+    const targets = (subs ?? []).filter(s => (
+      g.member ? s.member_id !== g.member : s.user_id !== g.by
+    )) as Sub[];
     if (!targets.length) continue;
 
     const label = LABEL[newest.kind];
@@ -238,7 +244,7 @@ async function sendRecent(minutes = 6) {
     sent += await pushTo(targets, {
       title: `\u{1F46A} ${label}이 올라왔어요${more ? ` 외 ${more}건` : ''}`,
       body: text || '가족이 방금 올렸어요',
-      tag: `peer:${g.family_id}:${g.by}`,
+      tag: `peer:${g.family_id}:${who}`,
       url: './',
     });
   }
@@ -253,18 +259,26 @@ async function sendItem(b: Record<string, any>) {
   const key = `it:${kind}:${id}:${updated_at}`;
   if (!await claim(key, family_id)) return { sent: 0, skipped: 'dup' };
 
-  const { data: subs } = await admin.from('push_subscriptions')
-    .select('endpoint,p256dh,auth,member_id,user_id,fail_count')
-    .eq('family_id', family_id);
-  // 바꾼 사람 본인에게는 보내지 않는다
-  const targets = (subs ?? []).filter(s => s.user_id !== updated_by) as Sub[];
-  if (!targets.length) return { sent: 0, skipped: 'no-targets' };
-
   const { data: row } = await admin.from('family_items')
     .select('data').eq('family_id', family_id).eq('kind', kind).eq('id', id).maybeSingle();
   const d: any = row?.data ?? {};
   if (d.visibility === 'private') return { sent: 0, skipped: 'private' };
   const text = String(d.title || d.text || d.reason || '').slice(0, 50);
+
+  const { data: subs } = await admin.from('push_subscriptions')
+    .select('endpoint,p256dh,auth,member_id,user_id,fail_count')
+    .eq('family_id', family_id);
+  // 쓴 사람 본인에게는 보내지 않는다 — 가르는 기준은 계정이 아니라 사람(member)이다.
+  //
+  // 아이는 제 계정이 없어 어른 계정으로 로그인된 컴퓨터에서 아이 화면으로 글을 쓴다.
+  // 그래서 그 글의 updated_by 는 어른 계정이고, 계정으로 빼면 정작 알려야 할
+  // 그 어른의 휴대폰이 조용해진다. 글에 적힌 createdBy(쓴 사람)로 빼야 맞는다.
+  // createdBy 가 없는 옛 기록은 예전처럼 계정으로 뺀다.
+  const author = String(d.createdBy || '');
+  const targets = (subs ?? []).filter(s => (
+    author ? s.member_id !== author : s.user_id !== updated_by
+  )) as Sub[];
+  if (!targets.length) return { sent: 0, skipped: 'no-targets' };
 
   const sent = await pushTo(targets, {
     title: `👪 ${label}${deleted ? '이 지워졌어요' : '이 올라왔어요'}`,

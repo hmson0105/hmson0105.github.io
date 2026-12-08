@@ -1081,6 +1081,15 @@ button.pz-dot:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; 
   .fab-wrap { right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
 @media (min-width: 1101px) { .fab-wrap { right: 20px; bottom: 20px; } }
+/*
+ * 떠다니는 비서 단추를 숨기는 두 화면.
+ *
+ * 비서 화면은 이미 그 화면이다. 대화 화면은 쓰는 칸이 바닥에 붙어 있어 어떤
+ * 높이를 줘도 화면 크기에 따라 다시 겹친다 — 거기서는 쓰는 칸 안에 같은 단추를
+ * 넣어 두었다(.ibtn). 떠다니게 두고 숫자로 피하는 것보다 확실하다.
+ */
+body[data-view="ask"] .fab-wrap,
+body[data-view="talk"] .fab-wrap { display: none; }
 @media print { .fab-wrap { display: none; } }
 
 /* ───────── 미분류함 ───────── */
@@ -1555,6 +1564,7 @@ button.kd-dot:active { transform: scale(.88); }
 @media (max-width: 760px) {
   .tbx { grid-template-columns: minmax(0, 1fr); }
   .tbx-time { width: 9em; }
+}
 
 /* ── 가족 비서 (물어보기 · 적어 두기) ───────────────────────────────
    묻는 말은 예시 일정에서 답하고, 시키는 말은 진짜 달력에 적을 초안을
@@ -1568,15 +1578,7 @@ button.kd-dot:active { transform: scale(.88); }
 }
 .ask-note b { color: #1C4663; }
 
-.ask-form { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
-.ask-form input {
-  flex: 1 1 240px; min-width: 0;
-  padding: 12px 14px; font-size: 16px; font-family: inherit; color: var(--ink);
-  background: var(--pink-xl); border: 2px solid var(--line); border-radius: 14px;
-}
-.ask-form input:focus { outline: none; border-color: var(--pink-d); background: #fff; }
-.ask-form input:disabled { opacity: .6; }
-.ask-form .btn-p { flex: 0 0 auto; }
+.ask-form { display: block; }
 
 .ask-samples-h { margin: 14px 0 7px; }
 .ask-samples { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -1647,7 +1649,84 @@ button.kd-dot:active { transform: scale(.88); }
 .ask-bad-t { color: #B4454C; }
 
 @media (max-width: 680px) {
-  .ask-form .btn-p { width: 100%; justify-content: center; }
   .ask-note { font-size: 14px; }
   .ask-dl { grid-template-columns: 56px 1fr; }
+}
+
+/* ───────── 입력칸 (애플식 캡슐) ─────────
+   비서와 대화가 같은 칸을 쓴다. 테두리는 한 겹 가는 선이고, 보내기는 칸 밖의
+   네모 단추가 아니라 칸 안 오른쪽 끝의 동그란 화살표다. 두 화면에서 글 쓰는
+   자리가 다르게 생기면 같은 앱으로 보이지 않는다.
+
+   비었을 때 보내기가 흐려지는 것은 :placeholder-shown 으로 한다. 자바스크립트로
+   한 글자마다 상태를 갈아 끼우면 입력 중에 화면이 덜컥거린다. */
+.ifield {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 5px 5px 16px; min-width: 0;
+  background: #fff; border: 1px solid rgba(60, 50, 55, .16); border-radius: 999px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.ifield:focus-within { border-color: var(--pink); box-shadow: 0 0 0 4px rgba(255, 143, 184, .22); }
+.ifield:has(input:disabled) { background: #FAF8F9; }
+.ifield input {
+  flex: 1 1 auto; min-width: 0; width: 100%;
+  padding: 9px 0; border: 0; background: none; outline: none;
+  font-size: 17px; line-height: 1.35; font-family: inherit; color: var(--ink);
+}
+.ifield input::placeholder { color: var(--ink-3); }
+.ifield input:disabled { opacity: .55; }
+.isend {
+  flex: 0 0 auto; display: grid; place-items: center;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--pink-d); color: #fff; font-size: 17px; line-height: 1; cursor: pointer;
+  transition: opacity .15s ease, transform .1s ease;
+}
+.isend:hover:not(:disabled) { transform: scale(1.06); }
+.isend:active:not(:disabled) { transform: scale(.94); }
+/* 쓸 말이 없으면 눌러도 할 일이 없다 — 흐리게 두고 눌리지 않게 한다 */
+.ifield input:placeholder-shown ~ .isend, .isend:disabled { opacity: .3; pointer-events: none; }
+
+/* ───────── 가족 대화 ─────────
+   메신저와 같은 모양: 글이 위에서 아래로 쌓이고 쓰는 칸이 아래에 붙어 있다.
+   말풍선은 집 화면의 .chat 을 그대로 쓴다 — 같은 글이니 모양도 같아야 한다.
+
+   높이를 100dvh 에서 빼는 식으로 잡지 않는다. 머리말·탭·배너가 있다 없다 하고
+   배너는 로그인 상태에 따라 줄 수가 달라져서, 뺄 값이 화면마다 다르다. 그 대신
+   글은 페이지와 함께 흐르게 두고 쓰는 칸만 sticky 로 아래에 붙여 둔다. */
+.talk-body { max-width: 860px; margin: 0 auto; width: 100%; display: grid; gap: 10px; }
+.talk-scroll { border: 2px solid var(--line); border-radius: 20px; background: #fff; padding: 2px; }
+.talk-scroll > .chat { padding: 12px 14px; }
+.talk-bar { position: sticky; bottom: 10px; z-index: 5;
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border: 1px solid rgba(60, 50, 55, .14); border-radius: 999px;
+  background: rgba(255, 255, 255, .88); backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 8px 24px -14px rgba(120, 70, 90, .5); }
+.talk-me { flex: 0 0 auto; }
+.talk-me .face { width: 32px; height: 32px; border-width: 2px; }
+.talk-bar .ito { flex: 0 0 auto; max-width: 34%;
+  border: 1px solid rgba(60, 50, 55, .16); border-radius: 999px; background: #fff;
+  padding: 7px 10px; font-size: 14px; font-family: inherit; color: var(--ink-2); }
+.talk-bar .ifield { flex: 1 1 auto; }
+/* 쓰는 칸 왼쪽의 작은 비서 단추 — 떠다니는 단추 대신 여기 있다 */
+.ibtn { flex: 0 0 auto; display: grid; place-items: center; width: 34px; height: 34px;
+  padding: 0; border: 1px solid rgba(60, 50, 55, .16); border-radius: 50%;
+  background: #fff; font-size: 16px; line-height: 1; cursor: pointer;
+  transition: background .15s ease, transform .1s ease; }
+.ibtn:hover { background: var(--pink-xl); transform: scale(1.06); }
+.ibtn:active { transform: scale(.94); }
+
+/* 탭에 붙는 안 읽은 개수 */
+.tab-badge { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 5px;
+  padding: 0 5px; border-radius: 99px; background: var(--pink-d); color: #fff;
+  font-size: 11.5px; font-weight: 700; line-height: 1; vertical-align: middle; }
+.bottom-nav button { position: relative; }
+.bottom-nav .tab-badge { position: absolute; top: 0; left: 50%; margin: 0; transform: translateX(6px); }
+
+@media (max-width: 760px) {
+  /* 이 앱은 좁은 화면에서도 아래 탭막대를 쓰지 않는다(위쪽 탭만). 그래서 바닥에 바로 붙인다. */
+  .talk-bar { bottom: calc(10px + env(safe-area-inset-bottom)); gap: 6px; padding: 6px 8px; }
+  .talk-bar .ito { max-width: 32%; font-size: 13px; padding: 6px 8px; }
+  .ifield { padding-left: 13px; }
+  .ifield input { font-size: 16px; }
+  .talk-me { display: none; }   /* 좁은 화면에서는 입력칸에 자리를 내준다 */
 }
