@@ -280,7 +280,11 @@ export function createSync({ getState, onRemote, onStatus, onPeer }) {
         if (!r || !r.kind) return;
         if (applyRows([r])) onRemote?.({ first: false });
         // 내가 아닌 가족이 바꾼 것만 알림 대상이다.
-        if (r.updated_by && user && r.updated_by !== user.id) {
+        // 가르는 기준은 계정이 아니라 사람이다 — 아이는 제 계정이 없어 어른 계정으로
+        // 로그인된 컴퓨터에서 쓴다. 계정으로 가르면 그 어른의 휴대폰까지 조용해진다.
+        const author = r.data?.createdBy || '';
+        const mine = author ? author === membership?.member_id : (user && r.updated_by === user.id);
+        if (r.updated_by && !mine) {
           try { onPeer?.({ kind: r.kind, id: r.id, data: r.data, deleted: !!r.deleted, updated_at: r.updated_at }); } catch { /* 알림 실패는 동기화와 무관 */ }
         }
         localStorage.setItem(PULL_KEY, r.updated_at);

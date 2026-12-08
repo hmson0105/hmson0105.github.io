@@ -236,6 +236,13 @@ SVG 대체 그림). JS 는 ES 모듈이라 내부 import 에도 `?v=N` 을 달�
   표시를 하고, 데이터는 브라우저 저장소 또는 가족 동기화 서버(Supabase, RLS)에만 둔다.
 - 브라우저 코드에는 공개용 키(Supabase publishable/anon)만 둔다. service_role 등 비밀 키 금지.
   접근 제한은 `family/supabase/schema.sql` 의 RLS(가족 구성원만)로 한다.
+- **알림에서 본인을 빼는 기준은 계정이 아니라 사람(member)이다.** 아이는 제 계정이 없어
+  어른 계정으로 로그인된 컴퓨터에서 아이 화면으로 글을 쓴다. 그래서 그 글의 `updated_by` 는
+  어른 계정이고, 계정으로 빼면 정작 알려야 할 그 어른의 휴대폰까지 조용해진다. 글에 적힌
+  `createdBy`(쓴 사람)로 뺀다 — 푸시는 `supabase/functions/send-push/index.ts` 의
+  `sendItem`·`sendRecent`, 앱 안 알림은 `js/sync.js` 의 realtime 구독. 둘이 어긋나면
+  같은 글이 푸시로는 오고 화면에서는 조용하다. `createdBy` 가 없는 옛 기록만 계정으로 뺀다.
+  푸시 함수를 고치면 Vault 를 읽는 모양을 그대로 둔 채 배포한다(환경변수판으로 덮으면 함수가 죽는다).
 - **보안 규칙(2026-11-13 강화)**: ① 외부 CDN·외부 폰트를 쓰지 않는다(라이브러리는 `family/js/vendor/`,
   글꼴은 `family/fonts/`). ② CSP(`family/index.html` meta + `family/vercel.json`)가 인라인 스크립트·
   `onclick=` 속성·외부 전송을 막으므로 이벤트는 JS 에서 건다. ③ 기기 밖에서 온 데이터(가져오기 링크·
