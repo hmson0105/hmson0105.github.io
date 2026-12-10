@@ -247,17 +247,31 @@ function liveInstance(m) {
     .find(i => i.ev.status !== 'cancelled' && !i.ev.allDay && !i.ev.timeUnset && i.ev.startTime && isNow(i, now));
 }
 
-/** 아바타 동작은 저장된 데이터에서만 정한다. 데이터가 없거나 오래되면 멈춘다. */
+/**
+ * 아바타 동작은 저장된 데이터에서만 정한다. 데이터가 없거나 오래되면 멈춘다.
+ *
+ * 일정과 직접 적은 상태가 겹치면 **나중에 적힌 쪽**이 먼저다. 달력은 '그럴
+ * 예정'이라고 미리 적어 둔 것이고, 일정이 시작된 뒤에 고른 상태는 '지금은 실제로
+ * 이렇다'는 말이기 때문이다. 일정이 시작되기 전에 적어 둔 상태는 낡은 소리라서
+ * 그때는 일정을 보여 준다.
+ *
+ * 일정을 늘 앞세우면 일정 시간에 '휴식 중'을 골라도 캐릭터가 꿈쩍하지 않는다.
+ * 저장은 됐는데 화면이 그대로여서, 무엇이 잘못됐는지 알 방법이 없었다.
+ */
 function avatarState(m) {
   const live = liveInstance(m);
-  if (live) return { act: 'event', label: `일정 중 · ${live.ev.title}`, basis: '캘린더 일정 시간 기준', status: m.status };
-  const st = m.status;
-  if (!st || !canSee({ ...st, ownerId: m.id })) return { act: 'unset', label: '상태 미설정', basis: '아직 설정한 상태가 없어요' };
-  if (!st.setAt || Date.now() - new Date(st.setAt).getTime() > STALE_MS) {
+  const st = m.status && canSee({ ...m.status, ownerId: m.id }) ? m.status : null;
+  const setMs = st?.setAt ? new Date(st.setAt).getTime() : null;
+  const fresh = setMs != null && Date.now() - setMs <= STALE_MS;
+  const beatsEvent = live && fresh && setMs >= D.wallToUTC(live.date, live.ev.startTime, D.TZ);
+  if (live && !beatsEvent) return { act: 'event', label: `일정 중 · ${live.ev.title}`, basis: '캘린더 일정 시간 기준', status: m.status };
+  if (!st) return { act: 'unset', label: '상태 미설정', basis: '아직 설정한 상태가 없어요' };
+  if (!fresh) {
     return { act: 'stale', label: '확인 중', basis: `마지막 설정 ${D.relTime(st.setAt)} · 지금도 그런지 알 수 없어요`, status: st, stale: true };
   }
   const a = M.ACTS.find(x => x.k === st.activity);
-  return { act: a ? a.k : 'still', label: a ? a.l : '상태 메시지', basis: `${memberName(st.setBy)} 설정 · ${D.relTime(st.setAt)}`, status: st };
+  const during = live ? ` · 일정 '${live.ev.title}' 중에 적었어요` : '';
+  return { act: a ? a.k : 'still', label: a ? a.l : '상태 메시지', basis: `${memberName(st.setBy)} 설정 · ${D.relTime(st.setAt)}${during}`, status: st };
 }
 
 // ───────────────────────── 공통 조각 ─────────────────────────
@@ -1527,7 +1541,7 @@ function renderWorld() {
     $('#floorHead').innerHTML = lobbyHead();
     const p = lobbyPanels();
     $('#panelMain').innerHTML = p.main; $('#panelSide').innerHTML = p.side;
-    $('#stageTitle').innerHTML = `<h2>1F 가족 로비</h2><span class="hint stage-hint" title="캐릭터 동작은 캘린더 일정이나 직접 설정한 상태로만 정해져요. 상태가 없으면 멈추고, 12시간이 지나면 '확인 중'이에요.">ⓘ 움직임 기준</span><button type="button" class="btn-g" data-action="decorate" data-id="lobby">🎀 꾸미기</button>`;
+    $('#stageTitle').innerHTML = `<h2>1F 가족 로비</h2><span class="hint stage-hint" title="캐릭터 동작은 캘린더 일정이나 직접 설정한 상태로만 정해져요. 둘이 겹치면 나중에 적은 쪽이 먼저예요. 상태가 없으면 멈추고, 12시간이 지나면 '확인 중'이에요.">ⓘ 움직임 기준</span><button type="button" class="btn-g" data-action="decorate" data-id="lobby">🎀 꾸미기</button>`;
   } else {
     const m = memberOnFloor(n);
     $('#floorHead').innerHTML = memberHead(m);
@@ -2563,18 +2577,14 @@ function issueDialog(is, preset = {}) {
 
 function statusDialog(m) {
   const s = m.status || {};
-  /*
-   * 지금이 일정 시간이면 캐릭터 동작은 그 일정이 먼저다(avatarState 의 규칙).
-   * 그 말을 여기 적어 두지 않으면, 동작을 골라 저장해도 캐릭터가 그대로여서
-   * 저장이 안 된 것처럼 보인다 — 실제로는 저장됐고 일정이 끝나면 나타난다.
-   */
+  // 지금이 일정 시간이면 그 사실을 적어 둔다 — 달력과 다른 것을 고르는 자리이므로
   const live = liveInstance(m);
   const body = `
     <div class="st-preview" style="--c:${m.color}">${face(m, 'face-l')}<div><b>${esc(m.displayName)}</b><p class="small muted">설정하는 사람: ${esc(viewerName())} · 설정 시각이 함께 저장돼요. 12시간이 지나면 '확인 중'으로 바뀌어요.</p></div></div>
     <label class="fld"><span>상태 메시지</span><input name="text" maxlength="40" value="${esc(s.text || '')}" placeholder="예) 오늘은 칼퇴가 목표예요"></label>
     <fieldset class="fld chips"><legend>오늘의 기분</legend>${M.MOODS.map(o => `<label><input type="radio" name="mood" value="${o.k}" ${o.k === s.mood ? 'checked' : ''}><span>${o.e} ${o.l}</span></label>`).join('')}</fieldset>
     <fieldset class="fld chips"><legend>지금 하는 일 <small>(캐릭터 동작에 반영돼요)</small></legend>
-      ${live ? `<p class="small muted">지금은 '${esc(live.ev.title)}' 일정 시간이에요. 캐릭터 동작은 일정이 먼저라서, 여기서 고른 동작은 일정이 끝난 뒤에 보여요.</p>` : ''}
+      ${live ? `<p class="small muted">지금은 '${esc(live.ev.title)}' 일정 시간이에요. 여기서 고르면 일정보다 이 동작이 먼저 보여요.</p>` : ''}
       <label><input type="radio" name="activity" value="" ${!s.activity ? 'checked' : ''}><span>고르지 않음</span></label>
       ${M.ACTS.map(o => `<label><input type="radio" name="activity" value="${o.k}" ${o.k === s.activity ? 'checked' : ''}><span>${o.e} ${o.l}</span></label>`).join('')}</fieldset>
     <label class="fld"><span>공개 범위</span><select name="visibility">${opt(M.VISIBILITY, s.visibility || 'family')}</select></label>`;
@@ -2591,8 +2601,7 @@ function statusDialog(m) {
       if (fd.get('visibility') !== 'private') logActivity('status', m.id, `${m.displayName} 상태: ${text || M.ACTS.find(a => a.k === activity)?.l || '바뀜'}`);
       persist();
       if (activity === 'done') { ui.celebrate = { id: m.id, until: Date.now() + 2600 }; setTimeout(() => ui.view === 'world' && renderStage(), 2700); }
-      renderAll();
-      toast(live && activity ? '상태를 저장했어요. 동작은 일정이 끝난 뒤에 보여요.' : '상태를 저장했어요.');
+      renderAll(); toast('상태를 저장했어요.');
       return true;
     },
   });
