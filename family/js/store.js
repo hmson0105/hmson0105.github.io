@@ -54,3 +54,38 @@ export function loadPref(k) {
 export function savePref(k, v) {
   try { localStorage.setItem(PREF + k, v); } catch { /* 선호값은 없어도 동작 */ }
 }
+
+/*
+ * 로그인이 풀린 화면(게스트)이 쓰는 예시 데이터 자리.
+ *
+ * 열쇠를 따로 두는 이유는 하나다 — 이 자리에 담기는 것은 예시뿐인데, 받아 둔
+ * 가족 기록은 위 KEY 에 그대로 남아 있어야 한다. 한 자리를 같이 쓰면 예시가
+ * 진짜 기록을 덮는다. 그렇다고 그냥 버리면 로그아웃 화면에서는 상태를 바꿔도
+ * 새로고침하면 되돌아가고, 화면은 저장했다고 말한 터라 무엇이 잘못됐는지
+ * 알 수 없다. 그래서 '덮지 않고, 잃지도 않는' 자리를 하나 더 둔다.
+ *
+ * 예시 일정은 '오늘'을 기준으로 만들어지므로 날이 바뀌면 낡는다. 만든 날을
+ * 함께 적어 두고, 다른 날에 열면 없는 것으로 치고 새로 만들게 한다.
+ */
+const GUEST = 'family-home:guest';
+
+export function loadGuest(today) {
+  try {
+    const raw = localStorage.getItem(GUEST);
+    if (!raw) return null;
+    const box = JSON.parse(raw);
+    if (!box || box.day !== today || !box.data || !Array.isArray(box.data.members)) {
+      localStorage.removeItem(GUEST);
+      return null;
+    }
+    return box.data;
+  } catch { return null; }
+}
+
+export function saveGuest(today, data) {
+  try { localStorage.setItem(GUEST, JSON.stringify({ day: today, data })); return true; } catch { return false; }
+}
+
+export function clearGuest() {
+  try { localStorage.removeItem(GUEST); } catch { /* 지워져 있으면 그만 */ }
+}

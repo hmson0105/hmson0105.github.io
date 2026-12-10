@@ -3,7 +3,7 @@ import * as D from './dates.js?v=6';
 import * as M from './model.js?v=20';
 import * as PH from './photos.js?v=1';
 import * as L from './lunar.js?v=1';
-import { load, save, loadPref, savePref, storageAvailable, STORAGE_MODE } from './store.js?v=6';
+import { load, save, loadPref, savePref, storageAvailable, STORAGE_MODE, loadGuest, saveGuest, clearGuest } from './store.js?v=7';
 import { buildICS, parseICS, downloadText } from './ics.js?v=7';
 import { ASSETS, SPOTS, HEIGHTS, fallbackRoomSVG, avatarFigure, dadSVG, housePlanSVG, PLAN_SPOTS, WALL_SPOTS } from './scene.js?v=17';
 import { createSync, syncConfigured } from './sync.js?v=27';
@@ -99,13 +99,14 @@ function forgetTripView() {
 }
 if (!hasStoredSession() && syncConfigured() && hasRealData()) {
   locked = S;
-  S = M.demoState(D.today());
+  S = guestState();
   if (!S.members.some(m => m.id === ui.viewer)) ui.viewer = S.members[0].id;
 }
 /** 다시 로그인했을 때 받아 둔 내용을 돌려준다 */
 function unlock() {
   if (!locked) return false;
   S = locked; locked = null;
+  clearGuest();                  // 가족이 돌아왔으니 예시를 만져 둔 것은 버린다
   if (!S.members.some(m => m.id === ui.viewer)) ui.viewer = S.members[0].id;
   return true;
 }
@@ -119,7 +120,7 @@ function lockNow() {
   if (!syncConfigured() || !hasRealData()) return false;
   locked = S;
   forgetTripView();
-  S = M.demoState(D.today());
+  S = guestState();
   if (!S.members.some(m => m.id === ui.viewer)) ui.viewer = S.members[0].id;
   return true;
 }
@@ -128,6 +129,7 @@ function lockNow() {
 function wipeLocal() {
   clearInterval(notifyTimer);
   locked = null;                 // 보관해 둔 것도 함께 버린다
+  clearGuest();
   forgetTripView();
   S = M.demoState(D.today());
   if (!S.members.some(m => m.id === ui.viewer)) { ui.viewer = S.members[0].id; savePref('viewer', ui.viewer); }
@@ -137,9 +139,21 @@ function wipeLocal() {
   fromRemote = true; try { persist(); } finally { fromRemote = false; }
 }
 
+/** 로그인이 풀린 화면이 쓰는 예시 상태 — 같은 날 안에서 만져 둔 것이 있으면 그걸 잇는다 */
+function guestState() {
+  const saved = loadGuest(D.today());
+  return saved ? M.migrate(saved) : M.demoState(D.today());
+}
+
 function persist() {
   S.meta.updatedAt = new Date().toISOString();
-  if (locked) { renderBanner(); return false; }   // 잠긴 동안에는 예시가 진짜 데이터를 덮지 않게 한다
+  /*
+   * 잠긴 동안에는 예시가 진짜 데이터를 덮지 않게 자리를 바꿔 저장한다.
+   * 여기서 false 를 돌려주면 부르는 쪽들이 '저장 실패'로 읽고 방금 바꾼 것을
+   * 되돌려 놓는다 — 로그아웃 화면에서 상태나 지내는 곳을 바꿔도 적용되지
+   * 않던 이유다. 예시를 만지는 것은 실패가 아니므로 저장한 대로 알린다.
+   */
+  if (locked) { const ok = saveGuest(D.today(), S); renderBanner(); return ok; }
   if (!canStore) { renderBanner(); return false; }
   const r = save(S);
   ui.saveError = r.ok ? null : r.error;
@@ -2549,11 +2563,18 @@ function issueDialog(is, preset = {}) {
 
 function statusDialog(m) {
   const s = m.status || {};
+  /*
+   * 지금이 일정 시간이면 캐릭터 동작은 그 일정이 먼저다(avatarState 의 규칙).
+   * 그 말을 여기 적어 두지 않으면, 동작을 골라 저장해도 캐릭터가 그대로여서
+   * 저장이 안 된 것처럼 보인다 — 실제로는 저장됐고 일정이 끝나면 나타난다.
+   */
+  const live = liveInstance(m);
   const body = `
     <div class="st-preview" style="--c:${m.color}">${face(m, 'face-l')}<div><b>${esc(m.displayName)}</b><p class="small muted">설정하는 사람: ${esc(viewerName())} · 설정 시각이 함께 저장돼요. 12시간이 지나면 '확인 중'으로 바뀌어요.</p></div></div>
     <label class="fld"><span>상태 메시지</span><input name="text" maxlength="40" value="${esc(s.text || '')}" placeholder="예) 오늘은 칼퇴가 목표예요"></label>
     <fieldset class="fld chips"><legend>오늘의 기분</legend>${M.MOODS.map(o => `<label><input type="radio" name="mood" value="${o.k}" ${o.k === s.mood ? 'checked' : ''}><span>${o.e} ${o.l}</span></label>`).join('')}</fieldset>
     <fieldset class="fld chips"><legend>지금 하는 일 <small>(캐릭터 동작에 반영돼요)</small></legend>
+      ${live ? `<p class="small muted">지금은 '${esc(live.ev.title)}' 일정 시간이에요. 캐릭터 동작은 일정이 먼저라서, 여기서 고른 동작은 일정이 끝난 뒤에 보여요.</p>` : ''}
       <label><input type="radio" name="activity" value="" ${!s.activity ? 'checked' : ''}><span>고르지 않음</span></label>
       ${M.ACTS.map(o => `<label><input type="radio" name="activity" value="${o.k}" ${o.k === s.activity ? 'checked' : ''}><span>${o.e} ${o.l}</span></label>`).join('')}</fieldset>
     <label class="fld"><span>공개 범위</span><select name="visibility">${opt(M.VISIBILITY, s.visibility || 'family')}</select></label>`;
@@ -2570,7 +2591,8 @@ function statusDialog(m) {
       if (fd.get('visibility') !== 'private') logActivity('status', m.id, `${m.displayName} 상태: ${text || M.ACTS.find(a => a.k === activity)?.l || '바뀜'}`);
       persist();
       if (activity === 'done') { ui.celebrate = { id: m.id, until: Date.now() + 2600 }; setTimeout(() => ui.view === 'world' && renderStage(), 2700); }
-      renderAll(); toast('상태를 저장했어요.');
+      renderAll();
+      toast(live && activity ? '상태를 저장했어요. 동작은 일정이 끝난 뒤에 보여요.' : '상태를 저장했어요.');
       return true;
     },
   });
