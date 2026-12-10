@@ -3613,7 +3613,7 @@ const ACTIONS = {
   },
   'sync-now': async () => { await sync.syncNow(); toast('동기화했어요.'); },
   'sync-signout': async () => {
-    if (!confirm('이 기기에서 로그아웃할까요?\n\n이 기기에 내려받아 둔 가족 일정·사진·메모를 지우고 예시 화면으로 돌아가요.\n서버에는 그대로 있어서 다시 로그인하면 돌아와요.')) return;
+    if (!confirm('이 기기에서 로그아웃할까요?\n\n이 기기에 내려받아 둔 가족 일정·사진·메모를 지우고, 현관 비밀번호 화면으로 돌아가요.\n서버에는 그대로 있어서 다시 들어와 로그인하면 돌아와요.')) return;
     // 푸시 구독부터 끊는다 — 서버의 구독 기록을 지우려면 아직 로그인 상태여야 한다
     try { const ep = await N.dropPushSubscription(); if (ep) await sync.dropPush(ep); } catch { /* 못 지워도 로그아웃은 진행 */ }
     // 서버 로그아웃이 실패해도(비행기 모드, 토큰 만료 등) 이 기기 정리는 반드시 한다.
@@ -3621,11 +3621,18 @@ const ACTIONS = {
     let signOutErr = null;
     try { await sync.signOut(); } catch (e) { signOutErr = e; }
     wipeLocal();
-    setView('world');
-    renderAll();
-    toast(signOutErr
-      ? '이 기기의 가족 데이터는 지웠어요. 다만 서버 로그아웃은 실패했어요 — 인터넷이 되면 다시 눌러 주세요.'
-      : '로그아웃했어요. 이 기기에 있던 가족 데이터를 지웠어요.', signOutErr ? 'err' : '');
+    if (signOutErr) {
+      // 인터넷이 끊겼다는 뜻이므로 현관문은 건드리지 않는다 — 어차피 닫으러 갈 수 없다.
+      setView('world');
+      renderAll();
+      toast('이 기기의 가족 데이터는 지웠어요. 다만 서버 로그아웃은 실패했어요 — 인터넷이 되면 다시 눌러 주세요.', 'err');
+      return;
+    }
+    // 현관문도 함께 닫는다. 표가 HttpOnly 쿠키라 여기서 지울 수 없어 서버에 부탁한다.
+    // 문을 열어 둔 채 계정만 끊으면, 다음 사람이 비밀번호 없이 앱 화면까지 들어온다.
+    try { await fetch('__gate/out', { method: 'POST', cache: 'no-store' }); } catch { /* 문을 안 걸어 둔 설정이면 그냥 지나간다 */ }
+    // 새로 받아 와야 현관문이 다시 선다. 화면만 바꾸면 이미 내려받은 앱이 그대로 돈다.
+    location.replace('./');
   },
   // 남에게 넘길 기기 등, 보관해 둔 것까지 완전히 지우고 싶을 때
   'local-wipe': () => {
